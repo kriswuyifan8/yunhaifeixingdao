@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>云海飞行岛</title>
 <style>
-html,body{margin:0;padding:0;height:100%;background:#0b1a2a;overflow:hidden;font-family:"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;touch-action:none;user-select:none}
-#wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
-canvas{display:block;background:#87CEEB}
+html,body{margin:0;padding:0;width:100%;height:100%;background:#0b1a2a;overflow:hidden;font-family:"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+#wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+canvas{display:block;background:#87CEEB;max-width:100vw;max-height:100vh}
 #ui{position:absolute;inset:0;pointer-events:none}
 .btn{pointer-events:auto}
 </style>
@@ -33,12 +33,18 @@ canvas{display:block;background:#87CEEB}
 'use strict';
 const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
 let W=960,H=560,DPR=1;
-function resize(){const w=innerWidth,h=innerHeight,s=Math.min(w/960,h/560);W=Math.round(960*s);H=Math.round(560*s);DPR=Math.min(devicePixelRatio||1,2);cv.width=960*DPR;cv.height=560*DPR;cv.style.width=W+'px';cv.style.height=H+'px';ctx.setTransform(DPR*s,0,0,DPR*s,0,0);}
-addEventListener('resize',resize);resize();
+function lsGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}
+function lsSet(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+function vw(){return (window.visualViewport?Math.round(window.visualViewport.width):window.innerWidth)||window.innerWidth||320;}
+function vh(){return (window.visualViewport?Math.round(window.visualViewport.height):window.innerHeight)||window.innerHeight||480;}
+function resize(){const w=Math.max(280,vw()),h=Math.max(200,vh());const s=Math.min(w/960,h/560);W=Math.round(960*s);H=Math.round(560*s);DPR=Math.min(window.devicePixelRatio||1,2);cv.width=Math.round(960*DPR);cv.height=Math.round(560*DPR);cv.style.width=W+'px';cv.style.height=H+'px';ctx.setTransform(DPR*s,0,0,DPR*s,0,0);}
+addEventListener('resize',resize);addEventListener('orientationchange',()=>setTimeout(resize,150));
+if(window.visualViewport)visualViewport.addEventListener('resize',resize);
+resize();
 const GW=960,GH=560;// 游戏逻辑坐标系
 
 // ---------- 音效（WebAudio 实时合成） ----------
-const AU={ctx:null,on:JSON.parse(localStorage.getItem('sound')||'true')};
+const AU={ctx:null,on:(()=>{try{return JSON.parse(localStorage.getItem('sound')||'"true"');}catch(e){return true;}})()};
 function ac(){if(!AU.ctx)AU.ctx=new (window.AudioContext||window.webkitAudioContext)();if(AU.ctx.state==='suspended')AU.ctx.resume();return AU.ctx;}
 function tone(f0,f1,dur,type,vol,delay){if(!AU.on)return;try{const c=ac(),o=c.createOscillator(),g=c.createGain(),t=c.currentTime+(delay||0);o.type=type||'square';o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(Math.max(1,f1),t+dur);g.gain.setValueAtTime(vol||.15,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(g).connect(c.destination);o.start(t);o.stop(t+dur+.02);}catch(e){}}
 function noise(dur,vol,delay){if(!AU.on)return;try{const c=ac(),n=Math.floor(c.sampleRate*dur),b=c.createBuffer(1,n,c.sampleRate),d=b.getChannelData(0);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*(1-i/n);const s=c.createBufferSource(),g=c.createGain(),t=c.currentTime+(delay||0);s.buffer=b;g.gain.value=vol||.2;s.connect(g).connect(c.destination);s.start(t);}catch(e){}}
@@ -60,24 +66,24 @@ const SFX={
 const SAVE_KEY='yhfxd_save_v1';
 const DEFAULT_SAVE={coins:0,unlocked:1,stars:{},best:{},planes:['honeybee'],equipped:'honeybee',upg:{armor:0,fire:0,bomb:0,magnet:0,shield:0},high:0};
 let SAVE=loadSave();
-function loadSave(){try{const s=JSON.parse(localStorage.getItem(SAVE_KEY));if(s&&typeof s==='object'){return Object.assign(JSON.parse(JSON.stringify(DEFAULT_SAVE)),s);}}catch(e){}return JSON.parse(JSON.stringify(DEFAULT_SAVE));}
-function persist(){localStorage.setItem(SAVE_KEY,JSON.stringify(SAVE));cloudSync('auto');}
+function loadSave(){try{const s=JSON.parse(lsGet(SAVE_KEY));if(s&&typeof s==='object'){return Object.assign(JSON.parse(JSON.stringify(DEFAULT_SAVE)),s);}}catch(e){}return JSON.parse(JSON.stringify(DEFAULT_SAVE));}
+function persist(){lsSet(SAVE_KEY,JSON.stringify(SAVE));cloudSync('auto');}
 
 // ---------- GitHub 云存档 ----------
 const REPO={owner:'kriswuyifan8',name:'yunhaifeixingdao',file:'save.json'};
-const CLOUD={token:localStorage.getItem('gh_token')||'',login:localStorage.getItem('gh_login')||'',sha:localStorage.getItem('gh_save_sha')||'',busy:false,lastSync:0,online:null};
+const CLOUD={token:lsGet('gh_token')||'',login:lsGet('gh_login')||'',sha:lsGet('gh_save_sha')||'',busy:false,lastSync:0,online:null};
 function ghHeaders(){return{Authorization:'token '+CLOUD.token,Accept:'application/vnd.github+json','Content-Type':'application/json'};}
 function cloudLogin(token){CLOUD.busy=true;
  fetch('https://api.github.com/user',{headers:{Authorization:'token '+token,Accept:'application/vnd.github+json'}}).then(r=>{if(!r.ok)throw new Error('令牌无效或网络问题 ('+r.status+')');return r.json();}).then(u=>{
-  localStorage.setItem('gh_token',token);CLOUD.token=token;CLOUD.login=u.login;localStorage.setItem('gh_login',u.login);
+  lsSet('gh_token',token);CLOUD.token=token;CLOUD.login=u.login;lsSet('gh_login',u.login);
   return cloudPull(true);}).then(()=>{CLOUD.busy=false;SFX.clear();showText('云端登录成功: '+(CLOUD.login||''),GW/2,120,'#8f8',20);}).catch(e=>{CLOUD.busy=false;showText('登录失败: '+e.message,GW/2,120,'#f66',16);});}
-function cloudLogout(){CLOUD.token='';CLOUD.login='';CLOUD.sha='';localStorage.removeItem('gh_token');localStorage.removeItem('gh_login');localStorage.removeItem('gh_save_sha');}
+function cloudLogout(){CLOUD.token='';CLOUD.login='';CLOUD.sha='';try{localStorage.removeItem('gh_token');localStorage.removeItem('gh_login');localStorage.removeItem('gh_save_sha');}catch(e){}}
 function cloudPull(showOk){if(!CLOUD.token)return Promise.resolve();
  return fetch('https://api.github.com/repos/'+REPO.owner+'/'+REPO.name+'/contents/'+REPO.file,{headers:ghHeaders()}).then(r=>{
   if(r.status===404){CLOUD.online=true;return null;} // 云端无存档：首次，用本地推上去
   if(!r.ok)throw new Error('读取云端存档失败 ('+r.status+')');
   return r.json();}).then(d=>{
-  if(d&&d.content){const remote=JSON.parse(atob(d.content.replace(/\n/g,'')));CLOUD.sha=d.sha;localStorage.setItem('gh_save_sha',d.sha);
+  if(d&&d.content){const remote=JSON.parse(atob(d.content.replace(/\n/g,'')));CLOUD.sha=d.sha;lsSet('gh_save_sha',d.sha);
    // 合并：取各项最大值/并集
    SAVE.coins=Math.max(SAVE.coins,remote.coins||0);SAVE.unlocked=Math.max(SAVE.unlocked,remote.unlocked||1);SAVE.high=Math.max(SAVE.high,remote.high||0);
    Object.assign(SAVE.stars,remote.stars||{});Object.assign(SAVE.best,remote.best||{});
@@ -87,12 +93,12 @@ function cloudPull(showOk){if(!CLOUD.token)return Promise.resolve();
    persistLocal();if(showOk)showText('云端存档已同步',GW/2,150,'#8f8',18);}
   else{CLOUD.online=true;cloudPush(false);}
   CLOUD.online=true;}).catch(e=>{CLOUD.online=false;showText('云端同步失败: '+e.message,GW/2,150,'#f66',14);});}
-function persistLocal(){localStorage.setItem(SAVE_KEY,JSON.stringify(SAVE));}
+function persistLocal(){lsSet(SAVE_KEY,JSON.stringify(SAVE));}
 function cloudPush(manual){if(!CLOUD.token||CLOUD.busy)return;CLOUD.busy=true;
  const body={message:'云存档更新 '+new Date().toISOString(),content:btoa(unescape(encodeURIComponent(JSON.stringify(SAVE)))),branch:'main'};
  if(CLOUD.sha)body.sha=CLOUD.sha;
  fetch('https://api.github.com/repos/'+REPO.owner+'/'+REPO.name+'/contents/'+REPO.file,{method:'PUT',headers:ghHeaders(),body:JSON.stringify(body)}).then(r=>{if(!r.ok&&r.status!==201&&r.status!==200)throw new Error('写入云端存档失败 ('+r.status+')');return r.json();}).then(d=>{
-  CLOUD.sha=d.content&&d.content.sha||CLOUD.sha;localStorage.setItem('gh_save_sha',CLOUD.sha);CLOUD.busy=false;CLOUD.online=true;CLOUD.lastSync=Date.now();
+  CLOUD.sha=d.content&&d.content.sha||CLOUD.sha;lsSet('gh_save_sha',CLOUD.sha);CLOUD.busy=false;CLOUD.online=true;CLOUD.lastSync=Date.now();
   if(manual)showText('已上传云端存档',GW/2,150,'#8f8',18);}).catch(e=>{CLOUD.busy=false;CLOUD.online=false;showText('上传失败: '+e.message,GW/2,150,'#f66',14);});}
 let syncCd=0;
 function cloudSync(mode){persistLocal();if(!CLOUD.token)return;
@@ -141,7 +147,7 @@ const UPGRADES=[
 
 // ---------- 输入：键盘 / 触屏 / 手柄 ----------
 const keys={};
-addEventListener('keydown',e=>{keys[e.code]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();if(e.code==='KeyM'){AU.on=!AU.on;localStorage.setItem('sound',JSON.stringify(AU.on));}if(e.code==='KeyP'||e.code==='Escape')togglePause();});
+addEventListener('keydown',e=>{keys[e.code]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();if(e.code==='KeyM'){AU.on=!AU.on;lsSet('sound',JSON.stringify(AU.on));}if(e.code==='KeyP'||e.code==='Escape')togglePause();});
 addEventListener('keyup',e=>{keys[e.code]=false;});
 let touch={x:GW/2,y:GH*0.75,active:false};
 cv.addEventListener('touchstart',e=>{e.preventDefault();const t=e.touches[0],r=cv.getBoundingClientRect();touch.x=(t.clientX-r.left)/r.width*GW;touch.y=(t.clientY-r.top)/r.height*GH;touch.active=true;},{passive:false});
@@ -323,7 +329,7 @@ function menuPage(){uiHit=[];
  ctx.fillStyle='rgba(0,0,0,.25)';ctx.font='bold 64px sans-serif';ctx.fillText('云海飞行岛',GW/2+3,150+3);
  ctx.fillStyle='#fff';ctx.fillText('云海飞行岛',GW/2,150);
  ctx.font='18px sans-serif';ctx.fillStyle='#e8f4ff';ctx.fillText('横版飞行弹幕闯关 · '+TOTAL+' 关 · 5 大世界',GW/2,190);
- const items=[['开始冒险',()=>startLevel(SAVE.unlocked)],['选关',()=>{state=ST.LEVELS;SFX.ui();}],['机库商店',()=>{state=ST.HANGAR;SFX.ui();}],['音效: '+(AU.on?'开':'关'),()=>{AU.on=!AU.on;localStorage.setItem('sound',JSON.stringify(AU.on));SFX.ui();}]];
+ const items=[['开始冒险',()=>startLevel(SAVE.unlocked)],['选关',()=>{state=ST.LEVELS;SFX.ui();}],['机库商店',()=>{state=ST.HANGAR;SFX.ui();}],['音效: '+(AU.on?'开':'关'),()=>{AU.on=!AU.on;lsSet('sound',JSON.stringify(AU.on));SFX.ui();}]];
  let y=250;for(const[label,act]of items){const w=260,h=52,x=GW/2-130;
   ctx.fillStyle='rgba(255,255,255,.9)';roundRect(x,y,w,h,12);ctx.fill();ctx.strokeStyle='rgba(60,120,180,.8)';ctx.lineWidth=2;roundRect(x,y,w,h,12);ctx.stroke();
   ctx.fillStyle='#2a4a6a';ctx.font='bold 22px sans-serif';ctx.fillText(label,x+w/2,y+34);uiHit.push({x,y,w,h,act});y+=66;}
@@ -575,7 +581,7 @@ function doLogin(){const t=document.getElementById('ghTokenInput').value.trim();
  if(!t){msg.textContent='请粘贴令牌';msg.style.color='#c55';return;}
  msg.textContent='登录中…';msg.style.color='#678';
  fetch('https://api.github.com/user',{headers:{Authorization:'token '+t,Accept:'application/vnd.github+json'}}).then(r=>{if(!r.ok)throw new Error('令牌无效 ('+r.status+')');return r.json();}).then(u=>{
-  localStorage.setItem('gh_token',t);CLOUD.token=t;CLOUD.login=u.login;localStorage.setItem('gh_login',u.login);
+  lsSet('gh_token',t);CLOUD.token=t;CLOUD.login=u.login;lsSet('gh_login',u.login);
   msg.textContent='登录成功，正在拉取云端存档…';msg.style.color='#2a7a4a';
   return cloudPull(true);}).then(()=>{closeLogin();SFX.clear();}).catch(e=>{msg.textContent='登录失败: '+e.message;msg.style.color='#c55';});}
 document.getElementById('ghLoginOk').addEventListener('click',doLogin);
