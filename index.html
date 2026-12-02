@@ -14,6 +14,16 @@ canvas{display:block;background:#87CEEB}
 </head>
 <body>
 <div id="wrap"><canvas id="cv"></canvas><div id="ui"></div></div>
+<div id="loginBox" style="display:none;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:#fff;border-radius:12px;padding:18px;width:min(420px,90vw);box-shadow:0 8px 30px rgba(0,0,0,.4);font-family:sans-serif;z-index:10">
+  <div style="font-weight:bold;font-size:17px;margin-bottom:6px;color:#234">登录云端存档</div>
+  <div style="font-size:13px;color:#678;margin-bottom:10px">粘贴你的 GitHub Personal Access Token（需 Contents 读写权限）。存档将同步到本仓库 <code>save.json</code>，换设备登录即可同步进度。</div>
+  <input id="ghTokenInput" type="password" placeholder="ghp_ / github_pat_ ..." style="width:100%;box-sizing:border-box;padding:9px;border:1px solid #ccd;border-radius:8px;font-size:14px;margin-bottom:10px" autocomplete="off">
+  <div id="ghLoginMsg" style="font-size:12px;color:#c55;margin-bottom:8px;min-height:16px"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end">
+    <button id="ghLoginCancel" style="padding:8px 16px;border:1px solid #ccd;background:#f4f6f8;border-radius:8px;cursor:pointer">取消</button>
+    <button id="ghLoginOk" style="padding:8px 16px;border:0;background:#2a7a4a;color:#fff;border-radius:8px;cursor:pointer;font-weight:bold">登录</button>
+  </div>
+</div>
 <script>
 // ============================================================
 // 云海飞行岛 - 横版飞行弹幕闯关游戏
@@ -46,12 +56,52 @@ const SFX={
  ui(){tone(700,900,.05,'sine',.1)},
 };
 
-// ---------- 存档 ----------
+// ---------- 存档（本地 + GitHub 云端） ----------
 const SAVE_KEY='yhfxd_save_v1';
 const DEFAULT_SAVE={coins:0,unlocked:1,stars:{},best:{},planes:['honeybee'],equipped:'honeybee',upg:{armor:0,fire:0,bomb:0,magnet:0,shield:0},high:0};
 let SAVE=loadSave();
 function loadSave(){try{const s=JSON.parse(localStorage.getItem(SAVE_KEY));if(s&&typeof s==='object'){return Object.assign(JSON.parse(JSON.stringify(DEFAULT_SAVE)),s);}}catch(e){}return JSON.parse(JSON.stringify(DEFAULT_SAVE));}
-function persist(){localStorage.setItem(SAVE_KEY,JSON.stringify(SAVE));}
+function persist(){localStorage.setItem(SAVE_KEY,JSON.stringify(SAVE));cloudSync('auto');}
+
+// ---------- GitHub 云存档 ----------
+const REPO={owner:'kriswuyifan8',name:'yunhaifeixingdao',file:'save.json'};
+const CLOUD={token:localStorage.getItem('gh_token')||'',login:localStorage.getItem('gh_login')||'',sha:localStorage.getItem('gh_save_sha')||'',busy:false,lastSync:0,online:null};
+function ghHeaders(){return{Authorization:'token '+CLOUD.token,Accept:'application/vnd.github+json','Content-Type':'application/json'};}
+function cloudLogin(token){CLOUD.busy=true;
+ fetch('https://api.github.com/user',{headers:{Authorization:'token '+token,Accept:'application/vnd.github+json'}}).then(r=>{if(!r.ok)throw new Error('令牌无效或网络问题 ('+r.status+')');return r.json();}).then(u=>{
+  localStorage.setItem('gh_token',token);CLOUD.token=token;CLOUD.login=u.login;localStorage.setItem('gh_login',u.login);
+  return cloudPull(true);}).then(()=>{CLOUD.busy=false;SFX.clear();showText('云端登录成功: '+(CLOUD.login||''),GW/2,120,'#8f8',20);}).catch(e=>{CLOUD.busy=false;showText('登录失败: '+e.message,GW/2,120,'#f66',16);});}
+function cloudLogout(){CLOUD.token='';CLOUD.login='';CLOUD.sha='';localStorage.removeItem('gh_token');localStorage.removeItem('gh_login');localStorage.removeItem('gh_save_sha');}
+function cloudPull(showOk){if(!CLOUD.token)return Promise.resolve();
+ return fetch('https://api.github.com/repos/'+REPO.owner+'/'+REPO.name+'/contents/'+REPO.file,{headers:ghHeaders()}).then(r=>{
+  if(r.status===404){CLOUD.online=true;return null;} // 云端无存档：首次，用本地推上去
+  if(!r.ok)throw new Error('读取云端存档失败 ('+r.status+')');
+  return r.json();}).then(d=>{
+  if(d&&d.content){const remote=JSON.parse(atob(d.content.replace(/\n/g,'')));CLOUD.sha=d.sha;localStorage.setItem('gh_save_sha',d.sha);
+   // 合并：取各项最大值/并集
+   SAVE.coins=Math.max(SAVE.coins,remote.coins||0);SAVE.unlocked=Math.max(SAVE.unlocked,remote.unlocked||1);SAVE.high=Math.max(SAVE.high,remote.high||0);
+   Object.assign(SAVE.stars,remote.stars||{});Object.assign(SAVE.best,remote.best||{});
+   for(const p of(remote.planes||[]))if(!SAVE.planes.includes(p))SAVE.planes.push(p);
+   if(remote.equipped&&PLANES[remote.equipped])SAVE.equipped=remote.equipped;
+   const u=remote.upg||{};for(const k in u)SAVE.upg[k]=Math.max(SAVE.upg[k]||0,u[k]||0);
+   persistLocal();if(showOk)showText('云端存档已同步',GW/2,150,'#8f8',18);}
+  else{CLOUD.online=true;cloudPush(false);}
+  CLOUD.online=true;}).catch(e=>{CLOUD.online=false;showText('云端同步失败: '+e.message,GW/2,150,'#f66',14);});}
+function persistLocal(){localStorage.setItem(SAVE_KEY,JSON.stringify(SAVE));}
+function cloudPush(manual){if(!CLOUD.token||CLOUD.busy)return;CLOUD.busy=true;
+ const body={message:'云存档更新 '+new Date().toISOString(),content:btoa(unescape(encodeURIComponent(JSON.stringify(SAVE)))),branch:'main'};
+ if(CLOUD.sha)body.sha=CLOUD.sha;
+ fetch('https://api.github.com/repos/'+REPO.owner+'/'+REPO.name+'/contents/'+REPO.file,{method:'PUT',headers:ghHeaders(),body:JSON.stringify(body)}).then(r=>{if(!r.ok&&r.status!==201&&r.status!==200)throw new Error('写入云端存档失败 ('+r.status+')');return r.json();}).then(d=>{
+  CLOUD.sha=d.content&&d.content.sha||CLOUD.sha;localStorage.setItem('gh_save_sha',CLOUD.sha);CLOUD.busy=false;CLOUD.online=true;CLOUD.lastSync=Date.now();
+  if(manual)showText('已上传云端存档',GW/2,150,'#8f8',18);}).catch(e=>{CLOUD.busy=false;CLOUD.online=false;showText('上传失败: '+e.message,GW/2,150,'#f66',14);});}
+let syncCd=0;
+function cloudSync(mode){persistLocal();if(!CLOUD.token)return;
+ if(mode==='auto'){if(Date.now()-CLOUD.lastSync<30000)return;cloudPush(false);}
+ else cloudPush(true);}
+function cloudMergePush(){/*登录时把本地进度合并推上云端*/cloudPush(true);}
+// 登录页输入的令牌
+let ghInputToken='';
+function drawLoginBox(){/*菜单页登录区，见 menuPage*/}
 
 // ---------- 关卡数据：5 章 × 10 关 = 50 关 ----------
 const WORLDS=[
@@ -277,6 +327,18 @@ function menuPage(){uiHit=[];
  let y=250;for(const[label,act]of items){const w=260,h=52,x=GW/2-130;
   ctx.fillStyle='rgba(255,255,255,.9)';roundRect(x,y,w,h,12);ctx.fill();ctx.strokeStyle='rgba(60,120,180,.8)';ctx.lineWidth=2;roundRect(x,y,w,h,12);ctx.stroke();
   ctx.fillStyle='#2a4a6a';ctx.font='bold 22px sans-serif';ctx.fillText(label,x+w/2,y+34);uiHit.push({x,y,w,h,act});y+=66;}
+ // 云存档登录区（登录框用 DOM 弹窗）
+ const lgW=340,lgH=44,lgX=GW/2-lgW/2,lgY=y+6;
+ if(!CLOUD.token){
+  ctx.fillStyle='rgba(42,122,74,.9)';roundRect(lgX,lgY,lgW,lgH,10);ctx.fill();ctx.strokeStyle='#8f8';ctx.lineWidth=2;roundRect(lgX,lgY,lgW,lgH,10);ctx.stroke();
+  ctx.fillStyle='#fff';ctx.font='bold 18px sans-serif';ctx.fillText('登录 · 云端存档',GW/2,lgY+28);uiHit.push({x:lgX,y:lgY,w:lgW,h:lgH,act:openLogin});
+ }else{
+  ctx.fillStyle='rgba(20,60,40,.85)';roundRect(lgX,lgY,lgW,lgH,10);ctx.fill();ctx.strokeStyle='#8f8';ctx.lineWidth=2;roundRect(lgX,lgY,lgW,lgH,10);ctx.stroke();
+  ctx.fillStyle='#8f8';ctx.font='bold 15px sans-serif';ctx.fillText('已登录: '+(CLOUD.login||'?')+(CLOUD.online===false?' (离线)':''),GW/2,lgY+18);
+  ctx.fillStyle='#cde';ctx.font='13px sans-serif';ctx.fillText('点击立即同步 / 长按退出登录',GW/2,lgY+34);
+  uiHit.push({x:lgX,y:lgY,w:lgW/2,h:lgH,act:()=>cloudSync('manual')});
+  uiHit.push({x:lgX+lgW/2,y:lgY,w:lgW/2,h:lgH,act:()=>{cloudLogout();SFX.ui();}});
+ }
  ctx.font='14px sans-serif';ctx.fillStyle='rgba(255,255,255,.85)';ctx.fillText('键盘 WASD/方向键 · 触屏拖动 · 手柄摇杆/A炸弹/Start暂停 · M静音',GW/2,GH-24);
  ctx.fillText('最高分 '+SAVE.high,GW/2,GH-46);
  if(pads.connected){ctx.fillStyle='#8f8';ctx.fillText('手柄已连接',GW/2,GH-4);}else if(hasGamepadAPI()){ctx.fillText('手柄未连接',GW/2,GH-4);}}
@@ -505,6 +567,22 @@ function inBtn(mx,my,b){return mx>=b.x&&mx<=b.x+b.w&&my>=b.y&&my<=b.y+b.h;}
 let last=0;function loop(ts){const dt=Math.min(50,ts-last);last=ts;
  update();render();requestAnimationFrame(loop);}
 requestAnimationFrame(loop);
+
+// ---------- 登录弹窗（DOM） ----------
+function openLogin(){document.getElementById('loginBox').style.display='block';document.getElementById('ghLoginMsg').textContent='';document.getElementById('ghTokenInput').value='';setTimeout(()=>document.getElementById('ghTokenInput').focus(),50);}
+function closeLogin(){document.getElementById('loginBox').style.display='none';}
+function doLogin(){const t=document.getElementById('ghTokenInput').value.trim();const msg=document.getElementById('ghLoginMsg');
+ if(!t){msg.textContent='请粘贴令牌';msg.style.color='#c55';return;}
+ msg.textContent='登录中…';msg.style.color='#678';
+ fetch('https://api.github.com/user',{headers:{Authorization:'token '+t,Accept:'application/vnd.github+json'}}).then(r=>{if(!r.ok)throw new Error('令牌无效 ('+r.status+')');return r.json();}).then(u=>{
+  localStorage.setItem('gh_token',t);CLOUD.token=t;CLOUD.login=u.login;localStorage.setItem('gh_login',u.login);
+  msg.textContent='登录成功，正在拉取云端存档…';msg.style.color='#2a7a4a';
+  return cloudPull(true);}).then(()=>{closeLogin();SFX.clear();}).catch(e=>{msg.textContent='登录失败: '+e.message;msg.style.color='#c55';});}
+document.getElementById('ghLoginOk').addEventListener('click',doLogin);
+document.getElementById('ghLoginCancel').addEventListener('click',closeLogin);
+document.getElementById('ghTokenInput').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin();e.stopPropagation();});
+// 页面加载时若已存令牌，静默拉取云端存档
+if(CLOUD.token)cloudPull(false);
 </script>
 </body>
 </html>
