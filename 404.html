@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<title>云海飞行岛</title>
+<script>
+(function () {
+  var prefix = "/yunhaifeixingdao";
+  var path = decodeURIComponent(window.location.pathname);
+  var sub = path.indexOf(prefix) === 0 ? path.slice(prefix.length) : path;
+  if (!sub || sub === "/") sub = "/";
+  window.location.replace(prefix + "/?p=" + encodeURIComponent(sub));
+})();
+</script>
+</head>
+<body></body>
+</html>

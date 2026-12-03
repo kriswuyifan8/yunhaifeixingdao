@@ -1,0 +1,1 @@
+import{g as e}from"./game-CW7bqned.js";var t=e(`check`,[[`path`,{d:`M20 6 9 17l-5-5`,key:`1gmf2c`}]]),n=(e,t)=>{let n=e?.response?.data?.error;if(n?.message)return n.message;let r=n?.fieldErrors;if(r){let e=Object.values(r).flat()[0];if(e)return e}return t};export{t as n,n as t};

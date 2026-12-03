@@ -1,594 +1,249 @@
-<!doctype html>
-<html lang="zh-CN">
+<!DOCTYPE html>
+<html lang="zh">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>云海飞行岛</title>
-<style>
-html,body{margin:0;padding:0;width:100%;height:100%;background:#0b1a2a;overflow:hidden;font-family:"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
-#wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
-canvas{display:block;background:#87CEEB;width:var(--gw,80vw);height:var(--gh,45vw);max-width:100vw;max-height:100vh;object-fit:contain}
-#ui{position:absolute;inset:0;pointer-events:none}
-.btn{pointer-events:auto}
-</style>
+<meta name="description" content="云海飞行岛：50关、5个世界、手柄支持、音效、金币商店的横版飞行弹幕闯关游戏">
+<meta property="og:title" content="云海飞行岛">
+<meta property="og:description" content="云海飞行岛：50关、5个世界、手柄支持、音效、金币商店的横版飞行弹幕闯关游戏">
+<script>
+window.appId = "app_17k6f4yn43b";
+window.userId = "";
+window.tenantId = "";
+window.userName = "";
+window.ENVIRONMENT = "static";
+window.__BASENAME__ = "/yunhaifeixingdao";
+/* GitHub Pages 深链回跳：404.html 跳回 /?p=/play/1，这里还原成真实路由 */
+(function () {
+  try {
+    var p = new URLSearchParams(location.search).get("p");
+    if (p) {
+      p = p.charAt(0) === "/" ? p : "/" + p;
+      history.replaceState(null, "", "/yunhaifeixingdao" + p + location.hash);
+    }
+  } catch (e) {}
+})();
+const appInfo = { name: "云海飞行岛", avatar: "", description: "云海飞行岛：50关横版飞行弹幕闯关" };
+if (appInfo.name) { window._appInfo = appInfo; }
+
+/* ===== 本地玩家 + 本地存档替身（原版依赖妙搭后端，静态站用 localStorage 顶替） ===== */
+window._userInfo = { user_id: "local_player", name: "本地玩家" };
+(function () {
+  var BASE = "/app/app_17k6f4yn43b/api/save";
+  var KEY = "yhfxd_local_save_v1";
+  var SHIP_PRICES = { sparrow: 0, puffin: 600, mantis: 1200, dolphin: 2200, comet: 3600, aurora: 5200, volcano: 7200, nebula: 9600, singularity: 12800 };
+  var DEFAULT = { userId: "local_player", coins: 200, unlockedLevel: 1, activeShip: "sparrow", ownedShips: ["sparrow"], levelRecords: {}, totalScore: 0, totalRuns: 0, updatedAt: new Date().toISOString() };
+  function load() {
+    try {
+      var s = JSON.parse(localStorage.getItem(KEY) || "null");
+      if (s && typeof s === "object") { for (var k in DEFAULT) { if (!(k in s)) s[k] = DEFAULT[k]; } return s; }
+    } catch (e) {}
+    return JSON.parse(JSON.stringify(DEFAULT));
+  }
+  function store(s) { s.updatedAt = new Date().toISOString(); try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} return s; }
+  function applyRun(save, p) {
+    var lvl = Number(p.level) || 1, key = String(lvl);
+    var rec = save.levelRecords[key] || { level: lvl };
+    if (p.victory) {
+      rec.cleared = true;
+      rec.stars = Math.max(rec.stars || 0, Number(p.stars) || 1);
+      if (lvl >= save.unlockedLevel && lvl < 50) save.unlockedLevel = lvl + 1;
+    }
+    var awarded = Math.max(0, Number(p.coinsEarned) || 0);
+    save.coins = (save.coins || 0) + awarded;
+    save.totalScore = (save.totalScore || 0) + (Number(p.score) || 0);
+    save.totalRuns = (save.totalRuns || 0) + 1;
+    save.levelRecords[key] = rec;
+    return awarded;
+  }
+  var oFetch = window.fetch ? window.fetch.bind(window) : null;
+  if (oFetch) {
+    window.fetch = function (input, init) {
+      var url = typeof input === "string" ? input : (input && input.url) || "";
+      var mk = function (obj) { return Promise.resolve(new Response(JSON.stringify(obj), { status: 200, headers: { "content-type": "application/json" } })); };
+      if (url.indexOf("/lark/user_info") >= 0) {
+        return mk({ code: 0, msg: "ok", data: { user_id: "local_player", userID: "local_player", name: "本地玩家", email: "", tenantID: "" } });
+      }
+      if (url.indexOf("/app/app_17k6f4yn43b/") >= 0 || url.indexOf("/af/") >= 0) {
+        return mk({ code: 0, msg: "ok", data: {} });
+      }
+      return oFetch(input, init);
+    };
+  }
+  var oOpen = XMLHttpRequest.prototype.open, oSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function (method, url) {
+    this.__mock = { method: (method || "GET").toUpperCase(), url: String(url) };
+    return oOpen.apply(this, arguments);
+  };
+  XMLHttpRequest.prototype.send = function (body) {
+    var m = this.__mock, self = this;
+    if (!m) return oSend.apply(this, arguments);
+    var url = m.url, meth = m.method;
+    var inApp = url.indexOf("/app/app_17k6f4yn43b/") >= 0 || url.indexOf("/af/") >= 0;
+    if (!inApp) return oSend.apply(this, arguments);
+    var isGet = meth === "GET" && /\/api\/save\/?$/.test(url);
+    var isRun = meth === "POST" && url.indexOf(BASE + "/run-result") >= 0;
+    var isBuy = meth === "POST" && url.indexOf(BASE + "/purchase") >= 0;
+    var isEquip = meth === "POST" && url.indexOf(BASE + "/equip") >= 0;
+    setTimeout(function () {
+      var data;
+      if (isGet) { data = load(); }
+      else {
+        var save = load(), p = {};
+        try { p = body ? (typeof body === "string" ? JSON.parse(body) : body) : {}; } catch (e) {}
+        if (isRun) { var aw = applyRun(save, p); data = { save: store(save), awardedCoins: aw }; }
+        else if (isBuy) {
+          var price = SHIP_PRICES[p.shipId] != null ? SHIP_PRICES[p.shipId] : 0;
+          if (save.coins >= price && save.ownedShips.indexOf(p.shipId) < 0) { save.coins -= price; save.ownedShips.push(p.shipId); }
+          data = { save: store(save) };
+        }
+        else if (isEquip) { if (save.ownedShips.indexOf(p.shipId) >= 0) save.activeShip = p.shipId; data = { save: store(save) }; }
+        else { data = { code: 0, msg: "ok", data: {} }; }
+      }
+      var txt = JSON.stringify(data);
+      try {
+        Object.defineProperty(self, "readyState", { value: 4, configurable: true });
+        Object.defineProperty(self, "status", { value: 200, configurable: true });
+        Object.defineProperty(self, "statusText", { value: "OK", configurable: true });
+        Object.defineProperty(self, "responseText", { value: txt, configurable: true });
+        Object.defineProperty(self, "response", { value: txt, configurable: true });
+        Object.defineProperty(self, "responseURL", { value: url, configurable: true });
+      } catch (e) {}
+      self.getAllResponseHeaders = function () { return "content-type: application/json\r\n"; };
+      self.getResponseHeader = function (n) { return String(n).toLowerCase() === "content-type" ? "application/json" : null; };
+      if (typeof self.onreadystatechange === "function") { try { self.onreadystatechange(); } catch (e) {} }
+      if (typeof self.onload === "function") { try { self.onload(); } catch (e) {} }
+      if (typeof self.onloadend === "function") { try { self.onloadend(); } catch (e) {} }
+      try { self.dispatchEvent(new Event("readystatechange")); self.dispatchEvent(new Event("load")); self.dispatchEvent(new Event("loadend")); } catch (e) {}
+    }, 0);
+  };
+})();
+</script>
+<script>(function(){
+  var needsPolyfill=(function(){
+    try{
+      if(typeof crypto==="undefined"||typeof crypto.randomUUID!=="function")return true;
+      if(typeof Object.hasOwn!=="function")return true;
+      if(typeof[].at!=="function")return true;
+      if(typeof[].findLast!=="function")return true;
+      return false;
+    }catch(e){return true}
+  })();
+  if(needsPolyfill){
+    document.write('<script src="https://lf-miaoda-static.feishucdn.com/app_17k6f4yn43b/df9f6f97378438792bbc117a399046b5ee924adc/client/assets/polyfills.js"><\/script>');
+  }
+})();</script>
+<script>window.appId = "app_17k6f4yn43b";
+    window.userId = "1872761679734947";
+    window.tenantId = "505438466";
+    window.userName = "";
+    window.csrfToken = "4ac085bdfd35b9cf641cece677811042cd3c6cdce0a8bc34d8d64ea489fe2022";
+    window.ENVIRONMENT = "online";
+    window.__BASENAME__ = "/app/app_17k6f4yn43b";
+    const appInfo = {
+      name: "云海飞行岛·云存档版",
+      avatar: "https://miaoda.feishu.cn/aily/api/v1/files/static/8831b40621c9a1a476e9f2b5841f44f22d95791a59fa719746dc9d3cbdb34680_ve_miaoda?x-tos-process=image%2Fresize%2Cw_120%2Ch_120%2Cm_fixed%7Crounded-corners%2Cr_14%2Fformat%2Cpng",
+      description: "云海飞行岛全栈版：注册登录、云端存档跨设备同步、50关、手柄支持、音效、金币商店",
+    };
+    if (appInfo.name) {
+      window._appInfo = appInfo;
+    }</script>
+<script>(function(g){
+  if(!window[g]){var q=[];window[g]=function(){q.push([].slice.call(arguments));};window[g].q=q;}
+  window.__slardarErrBuf=window.__slardarErrBuf||[];
+  var ref=document.referrer||'';
+  function _cap(err){
+    if(window[g]&&!window[g].q){
+      window[g]('captureException',err instanceof Error?err:new Error(String(err)),{source:'runtime-error',referrer:ref});
+    }else{
+      (window.__slardarErrBuf=window.__slardarErrBuf||[]).push(err);
+    }
+  }
+  window.addEventListener('error',function(e){
+    if(e.error==null&&e.target instanceof Element){
+      var t=e.target,url=t.src||t.href||'';
+      if(url)window[g]('captureException',new Error('Resource load failed: '+url),{team:'miaoda-sdk',source:'resource-error',resourceType:t.tagName.toLowerCase(),resourceUrl:url,referrer:ref});
+      return;
+    }
+    if(e.error!=null){
+      var err=e.error;
+      if(e.filename&&typeof err.stack==='string'&&err.stack.indexOf(e.filename)<0){
+        try{err.stack+='\n    at '+e.filename+':'+(e.lineno||0)+':'+(e.colno||0);}catch(ex){}
+      }
+      _cap(err);
+    }else{
+      var msg=e.message||'Script error';
+      var err=new Error(msg);
+      if(e.filename)err.stack=msg+'\n    at '+e.filename+':'+(e.lineno||0)+':'+(e.colno||0);
+      _cap(err);
+    }
+  },true);
+  window.addEventListener('unhandledrejection',function(e){
+    if(e.reason!=null)_cap(e.reason instanceof Error?e.reason:new Error(String(e.reason)));
+  });
+})('KSlardarWeb');</script>
+<script>const slardarScript = document.createElement('script');
+    slardarScript.src = 'https://lf3-short.ibytedapm.com/slardar/fe/sdk-web/browser.cn.js?bid=apaas_miaoda&globalName=KSlardarWeb';
+    slardarScript.crossOrigin = 'anonymous';
+    slardarScript.onload = function() {
+      if (window.KSlardarWeb) {
+        window.KSlardarWeb('context.merge', {
+          tenantId: window.tenantId ?? '',
+          appId: window.appId ?? '',
+          stack_version: "2.3.0",
+          app_type: 2,
+          arch_type: 1,
+        });
+        window.KSlardarWeb('init', {
+          bid: 'apaas_miaoda',
+          env: window.ENVIRONMENT || 'online',
+          userId: window.userId ?? '',
+        });
+        window.KSlardarWeb('start');
+        // Flush errors captured before the SDK finished loading
+        var buf = window.__slardarErrBuf || [];
+        window.__slardarErrBuf = [];
+        buf.forEach(function(err) {
+          window.KSlardarWeb('captureException', err instanceof Error ? err : new Error(String(err)), { source: 'pre-sdk-error', referrer: document.referrer || '' });
+        });
+      }
+    };
+    slardarScript.onerror = function() {
+      console.warn('Failed to load Slardar script');
+    };
+    document.head.appendChild(slardarScript);</script>
+<script>(function (win, export_obj) {
+    win['LogAnalyticsObject'] = export_obj;
+    if (!win[export_obj]) {
+      function _collect() { _collect.q.push(arguments); }
+      _collect.q = _collect.q || [];
+      win[export_obj] = _collect;
+    }
+    win[export_obj].l = +new Date();
+  })(window, 'collectEvent');
+
+  const teaScript = document.createElement('script');
+  teaScript.src = 'https://lf3-cdn-tos.bytescm.com/obj/static/log-sdk/collect/5.1/collect.js';
+  teaScript.crossOrigin = 'anonymous';
+  teaScript.async = true;
+  teaScript.onerror = function() {
+    console.warn('Failed to load Tea script');
+  };
+  document.head.appendChild(teaScript);</script>
+<script>try {
+      window.__platform__ = JSON.parse('{"csrfToken":"4ac085bdfd35b9cf641cece677811042cd3c6cdce0a8bc34d8d64ea489fe2022","userId":"1872761679734947","appId":"app_17k6f4yn43b","appName":"云海飞行岛·云存档版","appAvatar":"https://miaoda.feishu.cn/aily/api/v1/files/static/8831b40621c9a1a476e9f2b5841f44f22d95791a59fa719746dc9d3cbdb34680_ve_miaoda?x-tos-process=image%2Fresize%2Cw_120%2Ch_120%2Cm_fixed%7Crounded-corners%2Cr_14%2Fformat%2Cpng","appDescription":"云海飞行岛全栈版：注册登录、云端存档跨设备同步、50关、手柄支持、音效、金币商店","loginUrl":"","userType":"_employee","tenantId":505438466,"environment":"online","showBadge":true,"appPublished":{"status_code":1,"app_info":{"js_urls":[],"app_avatar":"https://miaoda.feishu.cn/aily/api/v1/files/static/8831b40621c9a1a476e9f2b5841f44f22d95791a59fa719746dc9d3cbdb34680_ve_miaoda?x-tos-process\\u003dimage%2Fresize%2Cw_120%2Ch_120%2Cm_fixed%7Crounded-corners%2Cr_14%2Fformat%2Cpng","app_description":"云海飞行岛全栈版：注册登录、云端存档跨设备同步、50关、手柄支持、音效、金币商店","show_badge":true,"app_name":"云海飞行岛·云存档版","css_urls":[]},"app_runtime_extra":{"url":"https://chinabestwo-aadlb2zebvoli.feishuapp.cn/suda/api/v1/workspaces/workspace_aadlb2zebvoli","bucket":{"default_bucket_id":"bucket_aadlb7vdvsify"}}},"basename":"/app/app_17k6f4yn43b"}');
+    } catch (e) {
+      console.error('Failed to parse __platform__', e);
+    }</script>
+<script src="/yunhaifeixingdao/assets/polyfills.js"></script>
+<link rel="modulepreload" crossorigin="" href="/yunhaifeixingdao/assets/rolldown-runtime-Dd_uD5pT.js">
+<link rel="modulepreload" crossorigin="" href="/yunhaifeixingdao/assets/radix-BTsZxWKN.js">
+<link rel="modulepreload" crossorigin="" href="/yunhaifeixingdao/assets/game-CW7bqned.js">
+<link rel="stylesheet" crossorigin="" href="/yunhaifeixingdao/assets/index-DAiFFl_8.css">
 </head>
 <body>
-<div id="wrap"><canvas id="cv"></canvas><div id="ui"></div></div>
-<div id="loginBox" style="display:none;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:#fff;border-radius:12px;padding:18px;width:min(420px,90vw);box-shadow:0 8px 30px rgba(0,0,0,.4);font-family:sans-serif;z-index:10">
-  <div style="font-weight:bold;font-size:17px;margin-bottom:6px;color:#234">登录云端存档</div>
-  <div style="font-size:13px;color:#678;margin-bottom:10px">粘贴你的 GitHub Personal Access Token（需 Contents 读写权限）。存档将同步到本仓库 <code>save.json</code>，换设备登录即可同步进度。</div>
-  <input id="ghTokenInput" type="password" placeholder="ghp_ / github_pat_ ..." style="width:100%;box-sizing:border-box;padding:9px;border:1px solid #ccd;border-radius:8px;font-size:14px;margin-bottom:10px" autocomplete="off">
-  <div id="ghLoginMsg" style="font-size:12px;color:#c55;margin-bottom:8px;min-height:16px"></div>
-  <div style="display:flex;gap:8px;justify-content:flex-end">
-    <button id="ghLoginCancel" style="padding:8px 16px;border:1px solid #ccd;background:#f4f6f8;border-radius:8px;cursor:pointer">取消</button>
-    <button id="ghLoginOk" style="padding:8px 16px;border:0;background:#2a7a4a;color:#fff;border-radius:8px;cursor:pointer;font-weight:bold">登录</button>
-  </div>
-</div>
-<script>
-// ============================================================
-// 云海飞行岛 - 横版飞行弹幕闯关游戏
-// 全部美术由 Canvas 代码绘制，无任何外部资源
-// 键盘 / 触屏 / 手柄（Gamepad API）/ WebAudio 音效
-// ============================================================
-'use strict';
-const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
-let W=960,H=560,DPR=1;
-function lsGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}
-function lsSet(k,v){try{localStorage.setItem(k,v);}catch(e){}}
-function vw(){return (window.visualViewport?Math.round(window.visualViewport.width):window.innerWidth)||window.innerWidth||320;}
-function vh(){return (window.visualViewport?Math.round(window.visualViewport.height):window.innerHeight)||window.innerHeight||480;}
-function resize(){const w=Math.max(280,vw()),h=Math.max(200,vh());const s=Math.min(w/960,h/560);W=Math.min(w,Math.round(960*s));H=Math.min(h,Math.round(560*s));DPR=Math.min(window.devicePixelRatio||1,2);const pw=Math.min(Math.round(W*DPR),4096),ph=Math.min(Math.round(H*DPR),4096);cv.width=pw;cv.height=ph;cv.style.setProperty('--gw',W+'px');cv.style.setProperty('--gh',H+'px');ctx.setTransform(pw/960,0,0,ph/560,0,0);}
-addEventListener('resize',resize);addEventListener('orientationchange',()=>setTimeout(resize,150));
-if(window.visualViewport)visualViewport.addEventListener('resize',resize);
-resize();
-const GW=960,GH=560;// 游戏逻辑坐标系
-
-// ---------- 音效（WebAudio 实时合成） ----------
-const AU={ctx:null,on:(()=>{try{return JSON.parse(localStorage.getItem('sound')||'"true"');}catch(e){return true;}})()};
-function ac(){if(!AU.ctx)AU.ctx=new (window.AudioContext||window.webkitAudioContext)();if(AU.ctx.state==='suspended')AU.ctx.resume();return AU.ctx;}
-function tone(f0,f1,dur,type,vol,delay){if(!AU.on)return;try{const c=ac(),o=c.createOscillator(),g=c.createGain(),t=c.currentTime+(delay||0);o.type=type||'square';o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(Math.max(1,f1),t+dur);g.gain.setValueAtTime(vol||.15,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(g).connect(c.destination);o.start(t);o.stop(t+dur+.02);}catch(e){}}
-function noise(dur,vol,delay){if(!AU.on)return;try{const c=ac(),n=Math.floor(c.sampleRate*dur),b=c.createBuffer(1,n,c.sampleRate),d=b.getChannelData(0);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*(1-i/n);const s=c.createBufferSource(),g=c.createGain(),t=c.currentTime+(delay||0);s.buffer=b;g.gain.value=vol||.2;s.connect(g).connect(c.destination);s.start(t);}catch(e){}}
-const SFX={
- shoot(){tone(880,220,.06,'square',.05)},
- hit(){tone(300,120,.08,'sawtooth',.08)},
- boom(){noise(.3,.25);tone(200,40,.3,'sawtooth',.2)},
- hurt(){tone(200,60,.25,'sawtooth',.25)},
- coin(){tone(1200,1800,.08,'sine',.15);tone(1600,2400,.08,'sine',.12,.06)},
- power(){tone(500,1000,.15,'sine',.15);tone(700,1400,.15,'sine',.12,.1)},
- bomb(){noise(.6,.35);tone(150,30,.6,'sawtooth',.3)},
- bossWarn(){tone(220,220,.4,'square',.2);tone(220,220,.4,'square',.2,.5)},
- clear(){tone(523,523,.12,'sine',.2,0);tone(659,659,.12,'sine',.2,.13);tone(784,784,.12,'sine',.2,.26);tone(1046,1046,.25,'sine',.2,.39)},
- fail(){tone(400,300,.2,'sawtooth',.2);tone(300,200,.2,'sawtooth',.2,.22);tone(200,100,.4,'sawtooth',.2,.44)},
- ui(){tone(700,900,.05,'sine',.1)},
-};
-
-// ---------- 存档（本地 + GitHub 云端） ----------
-const SAVE_KEY='yhfxd_save_v1';
-const DEFAULT_SAVE={coins:0,unlocked:1,stars:{},best:{},planes:['honeybee'],equipped:'honeybee',upg:{armor:0,fire:0,bomb:0,magnet:0,shield:0},high:0};
-let SAVE=loadSave();
-function loadSave(){try{const s=JSON.parse(lsGet(SAVE_KEY));if(s&&typeof s==='object'){return Object.assign(JSON.parse(JSON.stringify(DEFAULT_SAVE)),s);}}catch(e){}return JSON.parse(JSON.stringify(DEFAULT_SAVE));}
-function persist(){lsSet(SAVE_KEY,JSON.stringify(SAVE));cloudSync('auto');}
-
-// ---------- GitHub 云存档 ----------
-const REPO={owner:'kriswuyifan8',name:'yunhaifeixingdao',file:'save.json'};
-const CLOUD={token:lsGet('gh_token')||'',login:lsGet('gh_login')||'',sha:lsGet('gh_save_sha')||'',busy:false,lastSync:0,online:null};
-function ghHeaders(){return{Authorization:'token '+CLOUD.token,Accept:'application/vnd.github+json','Content-Type':'application/json'};}
-function cloudLogin(token){CLOUD.busy=true;
- fetch('https://api.github.com/user',{headers:{Authorization:'token '+token,Accept:'application/vnd.github+json'}}).then(r=>{if(!r.ok)throw new Error('令牌无效或网络问题 ('+r.status+')');return r.json();}).then(u=>{
-  lsSet('gh_token',token);CLOUD.token=token;CLOUD.login=u.login;lsSet('gh_login',u.login);
-  return cloudPull(true);}).then(()=>{CLOUD.busy=false;SFX.clear();showText('云端登录成功: '+(CLOUD.login||''),GW/2,120,'#8f8',20);}).catch(e=>{CLOUD.busy=false;showText('登录失败: '+e.message,GW/2,120,'#f66',16);});}
-function cloudLogout(){CLOUD.token='';CLOUD.login='';CLOUD.sha='';try{localStorage.removeItem('gh_token');localStorage.removeItem('gh_login');localStorage.removeItem('gh_save_sha');}catch(e){}}
-function cloudPull(showOk){if(!CLOUD.token)return Promise.resolve();
- return fetch('https://api.github.com/repos/'+REPO.owner+'/'+REPO.name+'/contents/'+REPO.file,{headers:ghHeaders()}).then(r=>{
-  if(r.status===404){CLOUD.online=true;return null;} // 云端无存档：首次，用本地推上去
-  if(!r.ok)throw new Error('读取云端存档失败 ('+r.status+')');
-  return r.json();}).then(d=>{
-  if(d&&d.content){const remote=JSON.parse(atob(d.content.replace(/\n/g,'')));CLOUD.sha=d.sha;lsSet('gh_save_sha',d.sha);
-   // 合并：取各项最大值/并集
-   SAVE.coins=Math.max(SAVE.coins,remote.coins||0);SAVE.unlocked=Math.max(SAVE.unlocked,remote.unlocked||1);SAVE.high=Math.max(SAVE.high,remote.high||0);
-   Object.assign(SAVE.stars,remote.stars||{});Object.assign(SAVE.best,remote.best||{});
-   for(const p of(remote.planes||[]))if(!SAVE.planes.includes(p))SAVE.planes.push(p);
-   if(remote.equipped&&PLANES[remote.equipped])SAVE.equipped=remote.equipped;
-   const u=remote.upg||{};for(const k in u)SAVE.upg[k]=Math.max(SAVE.upg[k]||0,u[k]||0);
-   persistLocal();if(showOk)showText('云端存档已同步',GW/2,150,'#8f8',18);}
-  else{CLOUD.online=true;cloudPush(false);}
-  CLOUD.online=true;}).catch(e=>{CLOUD.online=false;showText('云端同步失败: '+e.message,GW/2,150,'#f66',14);});}
-function persistLocal(){lsSet(SAVE_KEY,JSON.stringify(SAVE));}
-function cloudPush(manual){if(!CLOUD.token||CLOUD.busy)return;CLOUD.busy=true;
- const body={message:'云存档更新 '+new Date().toISOString(),content:btoa(unescape(encodeURIComponent(JSON.stringify(SAVE)))),branch:'main'};
- if(CLOUD.sha)body.sha=CLOUD.sha;
- fetch('https://api.github.com/repos/'+REPO.owner+'/'+REPO.name+'/contents/'+REPO.file,{method:'PUT',headers:ghHeaders(),body:JSON.stringify(body)}).then(r=>{if(!r.ok&&r.status!==201&&r.status!==200)throw new Error('写入云端存档失败 ('+r.status+')');return r.json();}).then(d=>{
-  CLOUD.sha=d.content&&d.content.sha||CLOUD.sha;lsSet('gh_save_sha',CLOUD.sha);CLOUD.busy=false;CLOUD.online=true;CLOUD.lastSync=Date.now();
-  if(manual)showText('已上传云端存档',GW/2,150,'#8f8',18);}).catch(e=>{CLOUD.busy=false;CLOUD.online=false;showText('上传失败: '+e.message,GW/2,150,'#f66',14);});}
-let syncCd=0;
-function cloudSync(mode){persistLocal();if(!CLOUD.token)return;
- if(mode==='auto'){if(Date.now()-CLOUD.lastSync<30000)return;cloudPush(false);}
- else cloudPush(true);}
-function cloudMergePush(){/*登录时把本地进度合并推上云端*/cloudPush(true);}
-// 登录页输入的令牌
-let ghInputToken='';
-function drawLoginBox(){/*菜单页登录区，见 menuPage*/}
-
-// ---------- 关卡数据：5 章 × 10 关 = 50 关 ----------
-const WORLDS=[
- {name:'晨曦群岛',sky:['#87CEEB','#B0E0FF'],island:'#7ec850',wave:'#8fd0a8'},
- {name:'珊瑚海湾',sky:['#7FD9E7','#FFD9A0'],island:'#e8a86b',wave:'#9fd0e8'},
- {name:'熔岩峡谷',sky:['#4a2c2a','#ff8c5a'],island:'#8a4b3a',wave:'#ff6b4a'},
- {name:'极光云海',sky:['#1b2a5e','#7a4fd0'],island:'#4b7bd0',wave:'#7ae0ff'},
- {name:'星环深空',sky:['#0b0b2a','#2a2a6a'],island:'#6a6ab0',wave:'#c0c0ff'},
-];
-function levelDef(n){ // n: 1..50
- const w=Math.floor((n-1)/10),i=(n-1)%10;
- return {n:n,world:w,idx:i,name:WORLDS[w].name+' '+(i+1),
-   boss:i===9, sky:WORLDS[w].sky, island:WORLDS[w].island, wave:WORLDS[w].wave,
-   density:0.7+ n*0.022, hpScale:1+n*0.16, spdScale:1+n*0.018, reward:80+n*14};
-}
-const TOTAL=50;
-
-// ---------- 战机 ----------
-const PLANES={
- honeybee:{name:'小蜜蜂号',price:0,color:'#ffd24a',accent:'#8a6d00',fire:1,armor:3,bomb:2,magnet:80,desc:'初始座驾，均衡可靠'},
- lark:{name:'云雀号',price:1200,color:'#7ec8ff',accent:'#1a4a6a',fire:1,armor:3,bomb:2,magnet:140,desc:'机动强化，金币吸取范围大'},
- thunderbird:{name:'雷鸟号',price:2600,color:'#ff7a4a',accent:'#5a2a10',fire:2,armor:3,bomb:2,magnet:80,desc:'双管火力，开局凶悍'},
- whaleshark:{name:'鲸鲨号',price:4200,color:'#8ab8d0',accent:'#203a4a',fire:1,armor:5,bomb:3,magnet:120,desc:'厚甲多弹，持久战线'},
- phoenix:{name:'凤凰号',price:6800,color:'#ff5a8a',accent:'#6a1030',fire:2,armor:4,bomb:3,magnet:150,desc:'烈焰双管 + 强磁'},
- aurora:{name:'极光号',price:9000,color:'#a0ffd0',accent:'#106a3a',fire:2,armor:5,bomb:2,magnet:180,desc:'均衡旗舰'},
- nebula:{name:'星云号',price:12000,color:'#c0a0ff',accent:'#3a2a6a',fire:3,armor:4,bomb:3,magnet:160,desc:'三重火力轰炸'},
- comet:{name:'彗星号',price:15000,color:'#ffffff',accent:'#4a4a6a',fire:2,armor:3,bomb:4,magnet:200,desc:'炸弹王牌'},
- dragon:{name:'苍龙号',price:20000,color:'#4affc0',accent:'#0a4a3a',fire:3,armor:5,bomb:4,magnet:200,desc:'终极座驾：火力与装甲巅峰'},
-};
-const UPGRADES=[
- {id:'armor',name:'装甲强化',desc:'+1 生命',price:400,step:500,max:3},
- {id:'fire',name:'火力核心',desc:'子弹伤害 +20%',price:600,step:700,max:3},
- {id:'bomb',name:'炸弹仓',desc:'+1 初始炸弹',price:500,step:600,max:3},
- {id:'magnet',name:'金币磁铁',desc:'吸取范围 +40%',price:300,step:400,max:3},
- {id:'shield',name:'护盾核心',desc:'开局护盾 30 秒',price:800,step:900,max:2},
-];
-
-// ---------- 输入：键盘 / 触屏 / 手柄 ----------
-const keys={};
-addEventListener('keydown',e=>{keys[e.code]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();if(e.code==='KeyM'){AU.on=!AU.on;lsSet('sound',JSON.stringify(AU.on));}if(e.code==='KeyP'||e.code==='Escape')togglePause();});
-addEventListener('keyup',e=>{keys[e.code]=false;});
-let touch={x:GW/2,y:GH*0.75,active:false};
-cv.addEventListener('touchstart',e=>{e.preventDefault();const t=e.touches[0],r=cv.getBoundingClientRect();touch.x=(t.clientX-r.left)/r.width*GW;touch.y=(t.clientY-r.top)/r.height*GH;touch.active=true;},{passive:false});
-cv.addEventListener('touchmove',e=>{e.preventDefault();const t=e.touches[0],r=cv.getBoundingClientRect();touch.x=(t.clientX-r.left)/r.width*GW;touch.y=(t.clientY-r.top)/r.height*GH;touch.active=true;},{passive:false});
-cv.addEventListener('touchend',()=>{touch.active=false;});
-const pads={connected:0};
-function pollPads(){const list=navigator.getGamepads?navigator.getGamepads():[];let any=false;for(const p of list){if(!p)continue;any=true;
- const lx=p.axes[0]||0,ly=p.axes[1]||0,dp=(p.buttons[12]&&p.buttons[12].pressed?-1:0)+(p.buttons[13]&&p.buttons[13].pressed?1:0)+(p.buttons[14]&&p.buttons[14].pressed?-1:0)+(p.buttons[15]&&p.buttons[15].pressed?1:0);
- input.gx=clamp((Math.abs(lx)>.18?lx:0)+dp*(dp<0?-1:1)*0,0,0)||((Math.abs(lx)>.18?lx:0)+dp*0);
- // 简化：横竖都取摇杆+十字键
- input.gx=(Math.abs(lx)>.18?lx:0)+ (dp!==0?(dp<0?-1:1)*0:0);
- const dx=dp!==0?(dp<0?-1:1)*0:0;
- input.gx=(Math.abs(lx)>.18?lx:0);
- input.gy=(Math.abs(ly)>.18?ly:0);
- if(dp!==0||p.buttons[12]&&p.buttons[12].pressed)input.gx=-1; if(p.buttons[13]&&p.buttons[13].pressed)input.gx=1;
- if(p.buttons[12]&&p.buttons[12].pressed||p.buttons[14]&&p.buttons[14].pressed){}
- // 十字键上下
- if(p.buttons[12]&&p.buttons[12].pressed)input.gy=-1;
- if(p.buttons[13]&&p.buttons[13].pressed)input.gy=1;
- if(p.buttons[14]&&p.buttons[14].pressed)input.gx=-1;
- if(p.buttons[15]&&p.buttons[15].pressed)input.gx=1;
- input.gBomb=p.buttons[0]&&p.buttons[0].pressed;
- input.gStart=p.buttons[9]&&p.buttons[9].pressed;
- }
- pads.connected=any?list.length:0;
-}
-const input={gx:0,gy:0,gBomb:false,gStart:false};
-
-// ---------- 游戏状态机 ----------
-const ST={MENU:0,LEVELS:1,HANGAR:2,PLAY:3,PAUSE:4,OVER:5,CLEAR:6};
-let state=ST.MENU,sceneT=0,level=null;
-
-// ---------- 玩家 ----------
-const player={x:GW/2,y:GH*0.75,w:40,h:36,hp:0,bombs:0,inv:0,shield:0,fire:0,cd:0,magnet:0,power:0,combo:0,comboT:0};
-function playerStats(){const p=PLANES[SAVE.equipped],u=SAVE.upg;return{fire:(p.fire-0)+u.fire*0,armor:p.armor+u.armor,bomb:p.bomb+u.bomb,magnet:(p.magnet+u.magnet*40)*(1+u.magnet*0),shieldT:u.shield*30};}
-function resetPlayer(full){const s=playerStats();player.x=GW/2;player.y=GH*0.75;player.hp=s.armor+1;player.bombs=s.bomb;player.inv=120;player.shield=s.shieldT>0?60:0;player.power=full?1:player.power;player.combo=0;player.magnet=s.magnet;}
-
-// ---------- 实体池 ----------
-let bullets=[],enemies=[],ebullets=[],coins=[],parts=[],texts=[],stars=[];
-function clamp(v,a,b){return v<a?a:v>b?b:v;}
-function rnd(a,b){return a+Math.random()*(b-a);}
-function dist2(a,b){const dx=a.x-b.x,dy=a.y-b.y;return dx*dx+dy*dy;}
-const D2R=Math.PI/180;
-
-// ---------- 场景绘制（QQ飞行岛风格：大块云海 + 浮岛 + 视差） ----------
-let clouds=[],islands=[],bgT=0;
-function initScene(){clouds=[];islands=[];for(let i=0;i<8;i++)clouds.push({x:rnd(0,GW),y:rnd(30,GH-80),s:rnd(.6,1.6),sp:rnd(.2,.7)});for(let i=0;i<4;i++)islands.push({x:rnd(0,GW),y:rnd(60,GH-120),s:rnd(.5,1),sp:rnd(.15,.4),ph:rnd(0,6.28)});stars=[];for(let i=0;i<60;i++)stars.push({x:rnd(0,GW),y:rnd(0,GH),r:rnd(.5,1.8),tw:rnd(0,6.28)});}
-function drawScene(t,def){bgT+=1;
- const sky=ctx.createLinearGradient(0,0,0,GH);sky.addColorStop(0,def.sky[0]);sky.addColorStop(1,def.sky[1]);ctx.fillStyle=sky;ctx.fillRect(0,0,GW,GH);
- const w=def.world;
- if(w>=4){ctx.fillStyle='#fff';for(const s of stars){const a=.4+.6*Math.abs(Math.sin(bgT*.02+s.tw));ctx.globalAlpha=a;ctx.fillRect(s.x,s.y,s.r,s.r);}ctx.globalAlpha=1;}
- // 云（三层视差）
- for(let i=0;i<clouds.length;i++){const c=clouds[i];c.x-=c.sp*(state===ST.PLAY?1:.4);if(c.x<-160)c.x=GW+160;
-  ctx.fillStyle=w>=2?'rgba(255,255,255,.5)':'rgba(255,255,255,.75)';
-  const s=c.s;ctx.beginPath();ctx.arc(c.x,c.y,22*s,0,7);ctx.arc(c.x+18*s,c.y+4*s,16*s,0,7);ctx.arc(c.x-20*s,c.y+5*s,14*s,0,7);ctx.fill();}
- // 浮空岛
- for(let i=0;i<islands.length;i++){const isl=islands[i];isl.x-=isl.sp*(state===ST.PLAY?1:.3);if(isl.x<-200)isl.x=GW+200;
-  const s=isl.s,yy=isl.y+Math.sin(bgT*.01+isl.ph)*4;
-  ctx.fillStyle=def.island;ctx.beginPath();ctx.moveTo(isl.x-50*s,yy);ctx.lineTo(isl.x+50*s,yy);ctx.lineTo(isl.x+30*s,yy+26*s);ctx.lineTo(isl.x-30*s,yy+26*s);ctx.closePath();ctx.fill();
-  ctx.fillStyle='rgba(255,255,255,.25)';ctx.fillRect(isl.x-50*s,yy-3,100*s,5);
-  ctx.fillStyle=def.wave;ctx.beginPath();ctx.arc(isl.x,yy-8*s,16*s,0,7);ctx.fill();}
- // 底部云海
- ctx.fillStyle=w>=2?'rgba(255,140,100,.25)':'rgba(255,255,255,.5)';
- for(let i=0;i<8;i++){const x=(i*140 - (bgT*.6)%140+GW)% (GW+140)-70;ctx.beginPath();ctx.ellipse(x,GH-30,70,26,0,0,7);ctx.fill();}
-}
-
-// ---------- 精灵绘制（全代码） ----------
-function drawPlayer(){const p=player;if(p.inv>0&&Math.floor(sceneT/4)%2===0)return;
- ctx.save();ctx.translate(p.x,p.y);
- if(p.shield>0){ctx.strokeStyle='rgba(120,220,255,.8)';ctx.lineWidth=3;ctx.beginPath();ctx.arc(0,0,30,0,7);ctx.stroke();}
- const col=PLANES[SAVE.equipped].color,acc=PLANES[SAVE.equipped].accent;
- // 机身
- ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(-24,0);ctx.lineTo(-8,-14);ctx.lineTo(20,-6);ctx.lineTo(26,0);ctx.lineTo(20,6);ctx.lineTo(-8,14);ctx.closePath();ctx.fill();
- // 主翼
- ctx.fillStyle=acc;ctx.beginPath();ctx.moveTo(-6,-16);ctx.lineTo(6,-4);ctx.lineTo(2,4);ctx.lineTo(-14,-2);ctx.closePath();ctx.fill();
- ctx.beginPath();ctx.moveTo(-6,16);ctx.lineTo(6,4);ctx.lineTo(2,-4);ctx.lineTo(-14,2);ctx.closePath();ctx.fill();
- // 座舱
- ctx.fillStyle='#bfe8ff';ctx.beginPath();ctx.ellipse(4,-1,8,5,0,0,7);ctx.fill();
- // 尾焰
- ctx.fillStyle='rgba(255,160,40,.9)';const fl=8+Math.sin(sceneT*.5)*4;ctx.beginPath();ctx.moveTo(-24,-4);ctx.lineTo(-24-fl,0);ctx.lineTo(-24,4);ctx.closePath();ctx.fill();
- ctx.restore();}
-function drawEnemy(e){ctx.save();ctx.translate(e.x,e.y);
- if(e.type==='balloon'){ // 气球兵
-  ctx.fillStyle='#ff8a8a';ctx.beginPath();ctx.arc(0,-8,12,0,7);ctx.fill();
-  ctx.fillStyle='rgba(255,255,255,.4)';ctx.beginPath();ctx.arc(-4,-12,4,0,7);ctx.fill();
-  ctx.fillStyle='#6a4a2a';ctx.fillRect(-3,2,6,8);
-  ctx.strokeStyle='#a08050';ctx.beginPath();ctx.moveTo(-8,4);ctx.lineTo(-12,10);ctx.moveTo(8,4);ctx.lineTo(12,10);ctx.stroke();}
- else if(e.type==='bird'){ // 飞鸟
-  const flap=Math.sin(sceneT*.3+e.ph)*8;ctx.fillStyle='#e8a86b';
-  ctx.beginPath();ctx.moveTo(-14,0);ctx.quadraticCurveTo(-6,-8+flap,0,0);ctx.quadraticCurveTo(6,-8+flap,14,0);ctx.quadraticCurveTo(6,4,0,2);ctx.quadraticCurveTo(-6,4,-14,0);ctx.fill();
-  ctx.fillStyle='#5a3a1a';ctx.beginPath();ctx.arc(6,-1,3,0,7);ctx.fill();}
- else if(e.type==='blimp'){ // 飞艇
-  ctx.fillStyle='#b0b8c8';ctx.beginPath();ctx.ellipse(0,0,26,12,0,0,7);ctx.fill();
-  ctx.fillStyle='#8a94a8';ctx.fillRect(-8,10,16,8);
-  ctx.fillStyle='rgba(255,255,255,.5)';ctx.beginPath();ctx.ellipse(-6,-4,10,4,0,0,7);ctx.fill();
-  ctx.fillStyle='#5a6a8a';ctx.fillRect(-2,-18,4,6);}
- else if(e.type==='boss'){drawBoss(e);}
- ctx.restore();}
-function drawBoss(e){const r=e.r;ctx.save();ctx.translate(e.x,e.y);
- const col=['#7a4fd0','#4ab060','#c05a3a','#5a8ad0','#d0a030'][e.world]||'#7a4fd0';
- // 核心
- ctx.fillStyle=col;ctx.beginPath();ctx.arc(0,0,r,0,7);ctx.fill();
- ctx.fillStyle='rgba(255,255,255,.3)';ctx.beginPath();ctx.arc(-r*.3,-r*.3,r*.4,0,7);ctx.fill();
- // 旋转装甲环
- ctx.strokeStyle='rgba(255,255,255,.5)';ctx.lineWidth=4;for(let k=0;k<3;k++){ctx.beginPath();ctx.arc(0,0,r*(1.1+k*.18),sceneT*.01+k*2,sceneT*.01+k*2+1.8);ctx.stroke();}
- // 炮口
- ctx.fillStyle='#2a2a3a';ctx.fillRect(-r*.9,-8,r*.35,16);ctx.fillRect(r*.55,-8,r*.35,16);
- // 眼睛
- ctx.fillStyle='#ff5a5a';ctx.beginPath();ctx.arc(0,0,r*.3,0,7);ctx.fill();
- ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(-r*.08,-r*.08,r*.1,0,7);ctx.fill();
- ctx.restore();}
-function drawBullet(b){ctx.save();ctx.translate(b.x,b.y);
- if(b.friendly){ctx.fillStyle='#ffe86a';ctx.beginPath();ctx.ellipse(0,0,8,3,0,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.beginPath();ctx.ellipse(2,0,3,1.5,0,0,7);ctx.fill();}
- else{ctx.fillStyle=b.color||'#ff5a6a';ctx.beginPath();ctx.arc(0,0,b.r||5,0,7);ctx.fill();ctx.fillStyle='rgba(255,255,255,.7)';ctx.beginPath();ctx.arc(-1,-1,(b.r||5)*.35,0,7);ctx.fill();}
- ctx.restore();}
-function drawCoin(c){ctx.save();ctx.translate(c.x,c.y);const sc=Math.abs(Math.sin(sceneT*.1+c.ph));
- ctx.fillStyle='#ffd030';ctx.beginPath();ctx.arc(0,0,8,0,7);ctx.fill();
- ctx.strokeStyle='#a08010';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(0,0,8*Math.max(.2,sc),8,0,0,7);ctx.stroke();
- ctx.fillStyle='#c0a030';ctx.font='bold 9px sans-serif';ctx.textAlign='center';ctx.fillText('¥',0,3);ctx.restore();}
-function spawnParts(x,y,n,col,sp){for(let i=0;i<n;i++){const a=rnd(0,6.28);parts.push({x,y,vx:Math.cos(a)*rnd(.5,3)*(sp||1),vy:Math.sin(a)*rnd(.5,3)*(sp||1),t:rnd(20,40),col});}}
-function drawParts(){for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.x+=p.vx;p.y+=p.vy;p.t--;if(p.t<=0){parts.splice(i,1);continue;}ctx.fillStyle=p.col;ctx.globalAlpha=p.t/40;ctx.fillRect(p.x-2,p.y-2,4,4);}ctx.globalAlpha=1;}
-
-// ---------- 敌人 AI 与弹幕 ----------
-function spawnWave(def){const d=def.density;
- if(Math.random()<d*.6)enemies.push(mkEnemy('balloon',rnd(0,1),def));
- if(Math.random()<d*.35)enemies.push(mkEnemy('bird',rnd(0,1),def));
- if(Math.random()<d*.15)enemies.push(mkEnemy('blimp',rnd(0,1),def));}
-function mkEnemy(type,side,def){const hpB={balloon:2,bird:3,blimp:8}[type];
- return{type,x:GW+40,y:rnd(40,GH-40),vx:-rnd(1.2,2.2)*(def.spdScale||1),vy:type==='bird'?rnd(-1,1)*.8:.3,hp:Math.ceil(hpB*(def.hpScale||1)),maxHp:Math.ceil(hpB*(def.hpScale||1)),w:type==='blimp'?26:16,h:type==='blimp'?12:16,shootCd:rnd(60,180),ph:rnd(0,6.28),flash:0};}
-function enemyShoot(e,def){const a=Math.atan2(player.y-e.y,player.x-e.x);
- let n=1,spd=2.5;if(e.type==='blimp'){n=3;spd=2.2;}if(e.type==='bird'){n=2;spd=3;}
- for(let k=0;k<n;k++){const aa=a+(k-(n-1)/2)*.28;ebullets.push({x:e.x,y:e.y,vx:Math.cos(aa)*spd,vy:Math.sin(aa)*spd,r:5,color:e.type==='blimp'?'#8a94ff':'#ff7a5a'});}}
-
-// ---------- BOSS ----------
-let boss=null;
-function spawnBoss(def){boss={type:'boss',x:GW+120,y:GH/2,r:56,vx:-1.4,vy:.5,hp:0,maxHp:0,world:def.world,phase:1,atkCd:60,atk:0,flash:0};
- const hp=[7600,9000,10500,12500,15000][def.world]||9000;boss.maxHp=hp;boss.hp=hp;boss.vy=.6;SFX.bossWarn();}
-function bossAI(def){const b=boss;if(!b)return;
- b.x+=b.vx;if(b.x<GW-140){b.vx=0;b.y+=b.vy;if(b.y<b.r+30||b.y>GH-b.r-30)b.vy*=-1;}
- const hpr=b.hp/b.maxHp;
- const newPhase=hpr>.75?1:hpr>.5?2:hpr>.25?3:4;
- if(newPhase!==b.phase){b.phase=newPhase;showText('BOSS 狂暴阶段 '+newPhase+'!',GW/2,150,'#ff5a5a',30);SFX.bossWarn();}
- b.atkCd--;if(b.atkCd<=0){b.atkCd=Math.max(24,70-b.phase*12);
-  b.atk=(b.atk+1)%3;
-  const base=Math.atan2(player.y-b.y,player.x-b.x);
-  if(b.atk===0){ // 扇形弹幕
-   const n=7+b.phase*2;for(let k=0;k<n;k++){const a=base+(k-(n-1)/2)*.22;ebullets.push({x:b.x,y:b.y,vx:Math.cos(a)*2.6,vy:Math.sin(a)*2.6,r:6,color:'#ff8a5a'});}}
-  else if(b.atk===1){ // 环形弹幕
-   const n=16+b.phase*4;for(let k=0;k<n;k++){const a=k/n*6.28+sceneT*.02;ebullets.push({x:b.x,y:b.y,vx:Math.cos(a)*2.2,vy:Math.sin(a)*2.2,r:5,color:'#a0a0ff'});}}
-  else{ // 螺旋弹幕
-   for(let k=0;k<3;k++){const a=base+k*2.1;ebullets.push({x:b.x,y:b.y,vx:Math.cos(a)*3.2,vy:Math.sin(a)*3.2,r:7,color:'#ffd24a'});}}
-  SFX.hit();}
-}
-
-// ---------- HUD ----------
-let btnPause={x:GW-70,y:16,w:52,h:36},btnBomb={x:GW-70,y:GH-70,w:52,h:52};
-function drawHUD(){ctx.save();ctx.textAlign='left';ctx.font='bold 16px sans-serif';
- ctx.fillStyle='rgba(0,0,0,.35)';ctx.fillRect(8,8,150,64);
- ctx.fillStyle='#fff';ctx.fillText('第 '+level.n+' 关 · '+level.name,16,30);
- ctx.fillStyle='#ffd030';ctx.fillText('金币 '+SAVE.coins,16,52);
- ctx.fillStyle='#fff';ctx.fillText('生命 '+player.hp+'  炸弹 '+player.bombs,16,72);
- // 分数/连击
- ctx.fillStyle='rgba(0,0,0,.35)';ctx.fillRect(GW-190,8,180,30);
- ctx.textAlign='right';ctx.fillStyle='#fff';ctx.fillText('分数 '+score,180+GW-190+160,28);ctx.fillStyle='#ffe86a';ctx.fillText(player.combo>1?'x'+player.combo+' 连击':'',GW-16,58);
- // 暂停按钮
- drawBtn(btnPause,'⏸','暂停');drawBombBtn();ctx.restore();}
-function drawBtn(b,label,tip){ctx.fillStyle='rgba(255,255,255,.85)';roundRect(b.x,b.y,b.w,b.h,8);ctx.fill();ctx.strokeStyle='rgba(0,0,0,.3)';roundRect(b.x,b.y,b.w,b.h,8);ctx.stroke();ctx.fillStyle='#3a3a5a';ctx.font='bold 18px sans-serif';ctx.textAlign='center';ctx.fillText(label,b.x+b.w/2,b.y+24);}
-function drawBombBtn(){if(state!==ST.PLAY)return;const b=btnBomb;ctx.fillStyle='rgba(255,90,90,.8)';roundRect(b.x,b.y,b.w,b.h,12);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2;roundRect(b.x,b.y,b.w,b.h,12);ctx.stroke();ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.fillText('炸弹',b.x+b.w/2,b.y+30);}
-function roundRect(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
-function showText(s,x,y,col,size){texts.push({s,x,y,col,size:size||20,t:60});}
-
-// ---------- UI 页面（菜单 / 选关 / 机库） ----------
-let uiHit=[]; // [{x,y,w,h,act}]
-function menuPage(){uiHit=[];
- const sky=WORLDS[0].sky;const g=ctx.createLinearGradient(0,0,0,GH);g.addColorStop(0,sky[0]);g.addColorStop(1,sky[1]);ctx.fillStyle=g;ctx.fillRect(0,0,GW,GH);
- // 云海
- ctx.fillStyle='rgba(255,255,255,.6)';for(let i=0;i<6;i++){const x=(i*180-(bgT*.3)%180+GW)%(GW+180)-90;ctx.beginPath();ctx.ellipse(x,GH-60,90,34,0,0,7);ctx.fill();}
- ctx.textAlign='center';
- ctx.fillStyle='rgba(0,0,0,.25)';ctx.font='bold 64px sans-serif';ctx.fillText('云海飞行岛',GW/2+3,150+3);
- ctx.fillStyle='#fff';ctx.fillText('云海飞行岛',GW/2,150);
- ctx.font='18px sans-serif';ctx.fillStyle='#e8f4ff';ctx.fillText('横版飞行弹幕闯关 · '+TOTAL+' 关 · 5 大世界',GW/2,190);
- const items=[['开始冒险',()=>startLevel(SAVE.unlocked)],['选关',()=>{state=ST.LEVELS;SFX.ui();}],['机库商店',()=>{state=ST.HANGAR;SFX.ui();}],['音效: '+(AU.on?'开':'关'),()=>{AU.on=!AU.on;lsSet('sound',JSON.stringify(AU.on));SFX.ui();}]];
- let y=250;for(const[label,act]of items){const w=260,h=52,x=GW/2-130;
-  ctx.fillStyle='rgba(255,255,255,.9)';roundRect(x,y,w,h,12);ctx.fill();ctx.strokeStyle='rgba(60,120,180,.8)';ctx.lineWidth=2;roundRect(x,y,w,h,12);ctx.stroke();
-  ctx.fillStyle='#2a4a6a';ctx.font='bold 22px sans-serif';ctx.fillText(label,x+w/2,y+34);uiHit.push({x,y,w,h,act});y+=66;}
- // 云存档登录区（登录框用 DOM 弹窗）
- const lgW=340,lgH=44,lgX=GW/2-lgW/2,lgY=y+6;
- if(!CLOUD.token){
-  ctx.fillStyle='rgba(42,122,74,.9)';roundRect(lgX,lgY,lgW,lgH,10);ctx.fill();ctx.strokeStyle='#8f8';ctx.lineWidth=2;roundRect(lgX,lgY,lgW,lgH,10);ctx.stroke();
-  ctx.fillStyle='#fff';ctx.font='bold 18px sans-serif';ctx.fillText('登录 · 云端存档',GW/2,lgY+28);uiHit.push({x:lgX,y:lgY,w:lgW,h:lgH,act:openLogin});
- }else{
-  ctx.fillStyle='rgba(20,60,40,.85)';roundRect(lgX,lgY,lgW,lgH,10);ctx.fill();ctx.strokeStyle='#8f8';ctx.lineWidth=2;roundRect(lgX,lgY,lgW,lgH,10);ctx.stroke();
-  ctx.fillStyle='#8f8';ctx.font='bold 15px sans-serif';ctx.fillText('已登录: '+(CLOUD.login||'?')+(CLOUD.online===false?' (离线)':''),GW/2,lgY+18);
-  ctx.fillStyle='#cde';ctx.font='13px sans-serif';ctx.fillText('点击立即同步 / 长按退出登录',GW/2,lgY+34);
-  uiHit.push({x:lgX,y:lgY,w:lgW/2,h:lgH,act:()=>cloudSync('manual')});
-  uiHit.push({x:lgX+lgW/2,y:lgY,w:lgW/2,h:lgH,act:()=>{cloudLogout();SFX.ui();}});
- }
- ctx.font='14px sans-serif';ctx.fillStyle='rgba(255,255,255,.85)';ctx.fillText('键盘 WASD/方向键 · 触屏拖动 · 手柄摇杆/A炸弹/Start暂停 · M静音',GW/2,GH-24);
- ctx.fillText('最高分 '+SAVE.high,GW/2,GH-46);
- if(pads.connected){ctx.fillStyle='#8f8';ctx.fillText('手柄已连接',GW/2,GH-4);}else if(hasGamepadAPI()){ctx.fillText('手柄未连接',GW/2,GH-4);}}
-function hasGamepadAPI(){return !!navigator.getGamepads;}
-function levelsPage(){uiHit=[];
- ctx.fillStyle='#0e2438';ctx.fillRect(0,0,GW,GH);
- ctx.textAlign='center';ctx.fillStyle='#fff';ctx.font='bold 30px sans-serif';ctx.fillText('选择关卡',GW/2,60);
- ctx.font='14px sans-serif';ctx.fillStyle='#9ab';ctx.fillText('金币 '+SAVE.coins+' · '+WORLDS.map((w,i)=>i).filter(i=>{return SAVE.unlocked>i*10+1;}).length+'/'+WORLDS.length+' 世界解锁',GW/2,88);
- const cols=5,cellW=150,cellH=64,gapX=(GW-cols*cellW)/(cols+1),gapY=18;
- WORLDS.forEach((wd,wIdx)=>{
-  ctx.fillStyle='rgba(255,255,255,.9)';ctx.font='bold 18px sans-serif';ctx.textAlign='left';ctx.fillStyle=WORLDS[wIdx].sky[0];
-  ctx.fillText(wd.name,20,120+wIdx*180);
-  for(let i=0;i<10;i++){const n=wIdx*10+i+1,unlocked=n<=SAVE.unlocked,star=SAVE.stars[n]||0;
-   const col=i%cols,row=Math.floor(i/cols);const x=gapX+(cellW+gapX)*col,y=140+wIdx*180+row*(cellH+gapY)-30;
-   ctx.fillStyle=unlocked?'rgba(255,255,255,.92)':'rgba(90,100,110,.5)';roundRect(x,y,cellW,cellH,8);ctx.fill();
-   ctx.strokeStyle=unlocked?'#3a7a4a':'#666';ctx.lineWidth=2;roundRect(x,y,cellW,cellH,8);ctx.stroke();
-   ctx.textAlign='center';ctx.fillStyle=unlocked?'#2a4a6a':'#888';ctx.font='bold 17px sans-serif';ctx.fillText('第'+n+'关',x+cellW/2,y+26);
-   ctx.font='12px sans-serif';ctx.fillStyle=unlocked?'#c90':'#999';ctx.fillText('★'.repeat(star)+'☆'.repeat(3-star),x+cellW/2,y+46);
-   if(unlocked)uiHit.push({x,y,w:cellW,h:cellH,act:()=>startLevel(n)});}});
- // 返回
- ctx.fillStyle='rgba(255,255,255,.85)';roundRect(20,GH-56,100,40,10);ctx.fill();ctx.strokeStyle='#888';roundRect(20,GH-56,100,40,10);ctx.stroke();ctx.fillStyle='#333';ctx.font='bold 18px sans-serif';ctx.textAlign='center';ctx.fillText('返回',70,GH-30);uiHit.push({x:20,y:GH-56,w:100,h:40,act:()=>{state=ST.MENU;SFX.ui();}});
- const cont=SAVE.unlocked<=TOTAL?{label:'继续 第'+SAVE.unlocked+' 关'}:null;
- if(cont){ctx.fillStyle='#3a8a4a';roundRect(GW-240,GH-56,220,40,10);ctx.fill();ctx.fillStyle='#fff';ctx.font='bold 18px sans-serif';ctx.fillText(cont.label,GW-130,GH-30);uiHit.push({x:GW-240,y:GH-56,w:220,h:40,act:()=>startLevel(SAVE.unlocked)});}}
-let hangarSel=0;
-function hangarPage(){uiHit=[];
- ctx.fillStyle='#12202e';ctx.fillRect(0,0,GW,GH);
- ctx.textAlign='center';ctx.fillStyle='#fff';ctx.font='bold 30px sans-serif';ctx.fillText('机库 · 商店',GW/2,54);
- ctx.font='15px sans-serif';ctx.fillStyle='#ffd030';ctx.fillText('金币 '+SAVE.coins,GW/2,84);
- // 战机列表
- const ids=Object.keys(PLANES);const cols=5,rw=170,rh=130,gap=14;const ox=(GW-cols*rw-(cols-1)*gap)/2,oy=110;
- ids.forEach((id,i)=>{const p=PLANES[id],col=i%cols,row=Math.floor(i/cols);const x=ox+(rw+gap)*col,y=oy+row*(rh+gap);
-  const owned=SAVE.planes.includes(id),eq=SAVE.equipped===id;
-  ctx.fillStyle=eq?'rgba(120,220,150,.25)':owned?'rgba(255,255,255,.95)':'rgba(70,80,90,.6)';roundRect(x,y,rw,rh,10);ctx.fill();
-  ctx.strokeStyle=eq?'#3f6':'#578';ctx.lineWidth=eq?3:1.5;roundRect(x,y,rw,rh,10);ctx.stroke();
-  // 预览小飞机
-  ctx.save();ctx.translate(x+rw/2,y+38);ctx.scale(.9,.9);ctx.fillStyle=p.color;ctx.beginPath();ctx.moveTo(-24,0);ctx.lineTo(-8,-13);ctx.lineTo(20,-5);ctx.lineTo(26,0);ctx.lineTo(20,5);ctx.lineTo(-8,13);ctx.closePath();ctx.fill();ctx.fillStyle=p.accent;ctx.fillRect(-6,-12,10,24);ctx.restore();
-  ctx.fillStyle=owned?'#234':'#888';ctx.font='bold 15px sans-serif';ctx.fillText(p.name,x+rw/2,y+70);
-  ctx.font='11px sans-serif';ctx.fillStyle=owned?'#567':'#789';ctx.fillText(p.desc,x+rw/2,y+88);
-  ctx.font='bold 13px sans-serif';
-  if(!owned){ctx.fillStyle=p.price<=SAVE.coins?'#3a8a4a':'#c55';ctx.fillText(p.price+' 金币',x+rw/2,y+110);uiHit.push({x,y,w:rw,h:rh,act:()=>buyPlane(id)});}
-  else if(!eq){ctx.fillStyle='#268';ctx.fillText('装备',x+rw/2,y+110);uiHit.push({x,y,w:rw,h:rh,act:()=>{SAVE.equipped=id;persist();SFX.ui();}});}
-  else{ctx.fillStyle='#3a6';ctx.fillText('使用中',x+rw/2,y+110);}
-  });
- // 升级区
- let uy=oy+Math.ceil(ids.length/cols)*(rh+gap)+10;
- ctx.fillStyle='rgba(255,255,255,.08)';ctx.fillRect(10,uy,GW-20,70);
- ctx.textAlign='left';ctx.fillStyle='#cde';ctx.font='bold 15px sans-serif';ctx.fillText('永久强化',20,uy+22);
- UPGRADES.forEach((u,i)=>{const lv=SAVE.upg[u.id]||0,price=u.price+lv*u.step,x=20+i*185,yy=uy+34;
-  ctx.fillStyle=lv>=u.max?'rgba(60,60,60,.5)':'rgba(255,255,255,.85)';roundRect(x,yy,170,26,6);ctx.fill();
-  ctx.fillStyle=lv>=u.max?'#999':'#234';ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.fillText(lv>=u.max?u.name+' MAX':u.name+' Lv'+lv+' · '+price,x+85,yy+17);
-  if(lv<u.max)uiHit.push({x,y:yy,w:170,h:26,act:()=>buyUpg(u)});});
- // 返回
- ctx.fillStyle='rgba(255,255,255,.85)';roundRect(20,GH-50,100,38,10);ctx.fill();ctx.fillStyle='#333';ctx.font='bold 18px sans-serif';ctx.textAlign='center';ctx.fillText('返回',70,GH-24);uiHit.push({x:20,y:GH-50,w:100,h:38,act:()=>{state=ST.MENU;SFX.ui();}});
- // 装备说明
- ctx.textAlign='left';ctx.font='12px sans-serif';ctx.fillStyle='#89a';ctx.fillText('战机属性：火力/装甲/炸弹/磁铁 · 强化全局生效',20,GH-62);}
-function buyPlane(id){const p=PLANES[id];if(SAVE.planes.includes(id))return;if(SAVE.coins<p.price){showText('金币不足!',GW/2,GH/2,'#ff5a5a',24);SFX.fail();return;}
- SAVE.coins-=p.price;SAVE.planes.push(id);SAVE.equipped=id;persist();SFX.coin();}
-function buyUpg(u){const lv=SAVE.upg[u.id]||0;if(lv>=u.max)return;const price=u.price+lv*u.step;if(SAVE.coins<price){showText('金币不足!',GW/2,GH/2,'#ff5a5a',24);SFX.fail();return;}
- SAVE.coins-=price;SAVE.upg[u.id]=lv+1;persist();SFX.power();}
-
-// ---------- 主流程 ----------
-let score=0,runTotal=0,runKills=0,runCoins=0,runLevels=0,timer=0,levelTime=0,stage=0,waveT=0;
-const WAVE_LEN=510,BOSS_LEN=90; // 单局 10 分钟 + Boss 90 秒
-function startLevel(n){level=levelDef(clamp(n,1,TOTAL));state=ST.PLAY;sceneT=0;score=0;runKills=0;runCoins=0;bullets=[];enemies=[];ebullets=[];coins=[];parts=[];texts=[];boss=null;stage=0;levelTime=0;waveT=0;resetPlayer(true);initScene();player.fireLevel=1;
- showText('第 '+level.n+' 关 · '+level.name,GW/2,200,'#fff',26);SFX.clear();}
-function togglePause(){if(state===ST.PLAY){state=ST.PAUSE;SFX.ui();}else if(state===ST.PAUSE){state=ST.PLAY;SFX.ui();}}
-function gameOver(win){state=win?ST.CLEAR:ST.OVER;
- const s2=Math.max(0,Math.floor(score));SAVE.high=Math.max(SAVE.high,s2);
- if(win){const star=player.hp>3?3:player.hp>1?2:1;SAVE.stars[level.n]=Math.max(SAVE.stars[level.n]||0,star);
-  const reward=level.reward+runCoins;SAVE.coins+=reward;
-  if(level.n===SAVE.unlocked&&SAVE.unlocked<TOTAL)SAVE.unlocked=level.n+1;
-  persist();}
- if(win)SFX.clear();else SFX.fail();}
-function overPage(){const win=state===ST.CLEAR;uiHit=[];
- ctx.fillStyle=win?'rgba(20,60,30,.88)':'rgba(60,20,20,.88)';ctx.fillRect(0,0,GW,GH);
- ctx.textAlign='center';ctx.fillStyle='#fff';ctx.font='bold 40px sans-serif';ctx.fillText(win?'关卡完成!':'任务失败',GW/2,180);
- ctx.font='22px sans-serif';ctx.fillText('分数 '+Math.floor(score),GW/2,240);ctx.fillText('击落 '+runKills+' · 金币 +'+(win?level.reward+runCoins:runCoins),GW/2,275);
- if(win){ctx.fillStyle='#fd4';ctx.fillText('★'.repeat(SAVE.stars[level.n]||1),GW/2,320);}
- const acts=[win?['下一关',()=>startLevel(clamp(level.n+1,1,TOTAL))]:['重试本关',()=>startLevel(level.n)],['选关',()=>{state=ST.LEVELS;SFX.ui();}],['主菜单',()=>{state=ST.MENU;SFX.ui();}]];
- let y=360;for(const[label,act]of acts){ctx.fillStyle='rgba(255,255,255,.9)';roundRect(GW/2-110,y,220,46,10);ctx.fill();ctx.strokeStyle='#456';roundRect(GW/2-110,y,220,46,10);ctx.stroke();ctx.fillStyle='#234';ctx.font='bold 20px sans-serif';ctx.fillText(label,GW/2,y+30);uiHit.push({x:GW/2-110,y,w:220,h:46,act});y+=58;}}
-function pausePage(){uiHit=[];
- ctx.fillStyle='rgba(10,20,30,.75)';ctx.fillRect(0,0,GW,GH);
- ctx.textAlign='center';ctx.fillStyle='#fff';ctx.font='bold 38px sans-serif';ctx.fillText('已暂停',GW/2,180);
- const acts=[['继续游戏',()=>togglePause()],['重新开始本关',()=>startLevel(level.n)],['退出到选关',()=>{state=ST.LEVELS;SFX.ui();}]];
- let y=240;for(const[label,act]of acts){ctx.fillStyle='rgba(255,255,255,.9)';roundRect(GW/2-110,y,220,46,10);ctx.fill();ctx.strokeStyle='#456';roundRect(GW/2-110,y,220,46,10);cpStroke();ctx.fillStyle='#234';ctx.font='bold 20px sans-serif';ctx.fillText(label,GW/2,y+30);uiHit.push({x:GW/2-110,y,w:220,h:46,act});y+=58;}}
-function cpStroke(){ctx.stroke();}
-
-// ---------- 更新 ----------
-function update(){sceneT++;pollPads();
- // 手柄开始键
- if(input.gStart&&!input._gStartPrev){if(state===ST.PLAY)togglePause();else if(state===ST.PAUSE)togglePause();}
- input._gStartPrev=input.gStart;
- // 手柄菜单导航（选关页 / 机库页简易支持）
- if(state===ST.MENU||state===ST.LEVELS||state===ST.HANGAR)uiNav();
- if(state!==ST.PLAY)return;
- levelTime++;timer=levelTime;
- if(levelTime>3600)levelTime=3600;
- const def=level;
- // 波次推进：510 秒敌群 → 90 秒 Boss（60fps）
- if(stage===0){waveT++;if(waveT%50===0)spawnWave(def);
-  if(levelTime>=WAVE_LEN){stage=1;spawnBoss(def);showText('BOSS 降临!',GW/2,180,'#ff5a5a',30);}}
- else if(stage===1&&boss){bossAI(def);
-  if(levelTime>=WAVE_LEN+BOSS_LEN*60/60&&boss.hp>0){} // Boss 战无时限硬卡，靠血量
- }
- // 玩家移动
- let dx=0,dy=0;
- if(keys.ArrowLeft||keys.KeyA)dx-=1;if(keys.ArrowRight||keys.KeyD)dx+=1;
- if(keys.ArrowUp||keys.KeyW)dy-=1;if(keys.ArrowDown||keys.KeyS)dy+=1;
- if(touch.active){dx=(touch.x-player.x)/24;dy=(touch.y-40-player.y)/24;}
- dx+=input.gx;dy+=input.gy;
- const spd=5.2;player.x=clamp(player.x+dx*spd,30,GW-30);player.y=clamp(player.y+dy*spd,30,GH-30);
- if(player.inv>0)player.inv--;if(player.shield>0)player.shield--;
- if(player.comboT>0){player.comboT--;if(player.comboT===0)player.combo=0;}
- // 自动开火
- player.cd--;if(player.cd<=0){const s=playerStats();player.cd=Math.max(6,10-player.power);const dmg=(1+SAVE.upg.fire*.2)*(s.fire>1?1.2:1);
-  const n=(player.power>=3?3:player.power);
-  for(let k=0;k<n;k++){const off=(k-(n-1)/2)*10;bullets.push({x:player.x+24,y:player.y+off-4,vx:11,vy:off*.08,dmg:dmg});}
-  SFX.shoot();}
- // 炸弹
- const bombKey=keys.Space||input.gBomb;
- if(bombKey&&!player._bombPrev&&player.bombs>0){player.bombs--;SFX.bomb();
-  for(let i=ebullets.length-1;i>=0;i--){spawnParts(ebullets[i].x,ebullets[i].y,3,'#ffd',1);ebullets.splice(i,1);}
-  for(const e of enemies){e.hp-=30;e.flash=8;}
-  if(boss){boss.hp-=400;boss.flash=12;}
-  showText('炸弹清屏!',GW/2,GH/2,'#ffe86a',30);}
- player._bombPrev=bombKey;
- // 玩家子弹
- for(let i=bullets.length-1;i>=0;i--){const b=bullets[i];b.x+=b.vx;b.y+=b.vy;if(b.x>GW+20){bullets.splice(i,1);continue;}
-  let hit=false;
-  for(const e of enemies){if(Math.abs(b.x-e.x)<e.w+6&&Math.abs(b.y-e.y)<e.h+4){e.hp-=b.dmg;e.flash=4;hit=true;spawnParts(b.x,b.y,2,'#ffe',.6);SFX.hit();break;}}
-  if(!hit&&boss&&stage===1&&Math.hypot(b.x-boss.x,b.y-boss.y)<boss.r){boss.hp-=b.dmg;boss.flash=4;hit=true;spawnParts(b.x,b.y,2,'#ffe',.6);SFX.hit();}
-  if(hit){bullets.splice(i,1);}}
- // 敌人
- for(let i=enemies.length-1;i>=0;i--){const e=enemies[i];e.x+=e.vx;e.y+=e.vy;e.vy+=Math.sin(sceneT*.02+e.ph)*.02;
-  if(e.x<-60){enemies.splice(i,1);continue;}
-  if(e.flash>0)e.flash--;
-  e.shootCd--;if(e.shootCd<=0&&e.x<GW-60){e.shootCd=rnd(140,260);enemyShoot(e,def);}
-  if(Math.abs(e.x-player.x)<e.w+20&&Math.abs(e.y-player.y)<e.h+16)hurtPlayer(e);
-  if(e.hp<=0){killEnemy(e);enemies.splice(i,1);}}
- // Boss 碰撞与死亡
- if(boss){if(boss.flash>0)boss.flash--;
-  if(Math.hypot(boss.x-player.x,boss.y-player.y)<boss.r+18)hurtPlayer(boss);
-  if(boss.hp<=0){runKills++;score+=5000;spawnParts(boss.x,boss.y,60,'#ff9',2);SFX.boom();SFX.clear();
-   for(let k=0;k<12;k++)coins.push({x:boss.x+rnd(-40,40),y:boss.y+rnd(-40,40),vx:rnd(-2,2),vy:rnd(-2,2),v:30,ph:rnd(0,6.28)});
-   boss=null;gameOver(true);return;}}
- // 敌弹
- for(let i=ebullets.length-1;i>=0;i--){const b=ebullets[i];b.x+=b.vx;b.y+=b.vy;
-  if(b.x<-20||b.x>GW+20||b.y<-20||b.y>GH+20){ebullets.splice(i,1);continue;}
-  if(Math.hypot(b.x-player.x,b.y-player.y)<14&&player.inv<=0){ebullets.splice(i,1);hurtPlayer(null);}}
- // 金币
- for(let i=coins.length-1;i>=0;i--){const c=coins[i];const d=Math.hypot(c.x-player.x,c.y-player.y);
-  const magR=playerStats().magnet+40;
-  if(d<magR){const a=Math.atan2(player.y-c.y,player.x-c.x);c.vx+=Math.cos(a)*.5;c.vy+=Math.sin(a)*.5;}
-  c.x+=c.vx;c.y+=c.vy;c.vx*=.96;c.vy*=.96;
-  if(d<20){coins.splice(i,1);SAVE.coins+=c.v;runCoins+=c.v;SFX.coin();spawnParts(player.x,player.y,3,'#ffd',.5);}}}
-function hurtPlayer(e){if(player.inv>0)return;
- if(player.shield>0){player.shield=0;player.inv=90;showText('护盾破碎!',player.x,player.y-30,'#8df',20);SFX.hurt();return;}
- player.hp--;player.inv=110;SFX.hurt();spawnParts(player.x,player.y,20,'#f66',1);
- if(e)killEnemy(e);
- if(player.hp<=0){SFX.boom();spawnParts(player.x,player.y,40,'#f66',2);gameOver(false);}}
-function killEnemy(e){runKills++;score+=e.type==='blimp'?200:e.type==='bird'?120:80;
- player.combo++;player.comboT=180;score+=player.combo*5;
- spawnParts(e.x,e.y,14,'#ffa',1);SFX.boom();
- if(Math.random()<.4)coins.push({x:e.x,y:e.y,vx:rnd(-1.5,1.5),vy:rnd(-1.5,1.5),v:e.type==='blimp'?10:5,ph:rnd(0,6.28)});
- // 补给：火力升级 / 直接金币包
- if(Math.random()<.08)coins.push({x:e.x,y:e.y,vx:rnd(-1,1),vy:rnd(-1,1),v:20,ph:rnd(0,6.28)});}
-
-// ---------- 手柄 UI 导航 ----------
-let navSel=0;
-function uiNav(){if(!uiHit.length)return;
- const g=input.gx||0;let prev={gx:input._ng||0,gy:input._ny||0};
- if((input._ng===0&&Math.abs(g)>.5)||(input._ng!==0&&Math.abs(g)<=.2&&Math.abs(prev.gx)>.5)){
- }
- // 简化导航：左右移动选择索引
- if(input._gxPrev===undefined)input._gxPrev=0;if(input._gyPrev===undefined)input._gyPrev=0;
- const nx=Math.abs(input.gx)>.5?Math.sign(input.gx):0,ny=Math.abs(input.gy)>.5?Math.sign(input.gy):0;
- if(nx&&input._gxPrev===0){navSel=(navSel+nx+uiHit.length)%uiHit.length;SFX.ui();}
- if(ny&&input._gyPrev===0){navSel=(navSel+ny*5+uiHit.length)%uiHit.length;SFX.ui();}
- input._gxPrev=nx;input._gyPrev=ny;
- // 高亮
- const h=uiHit[navSel%uiHit.length];if(h){ctx.strokeStyle='#ffd24a';ctx.lineWidth=3;roundRect(h.x-4,h.y-4,h.w+8,h.h+8,10);ctx.stroke();}
- // A键确认
- if(input.gA===undefined)input.gA=false;
- if(input.gBomb&&!input.gA){const hh=uiHit[navSel%uiHit.length];if(hh)hh.act();}
- input.gA=input.gBomb;}
-
-// ---------- 绘制 ----------
-function render(){ctx.clearRect(0,0,GW,GH);
- if(state===ST.MENU){menuPage();return;}
- if(state===ST.LEVELS){levelsPage();return;}
- if(state===ST.HANGAR){hangarPage();return;}
- // 游戏内场景
- drawScene(sceneT,level);
- // 波次进度条
- const total=(stage===0?WAVE_LEN:WAVE_LEN+BOSS_LEN)*60/60;
- const prog=Math.min(1,levelTime/((stage===0?WAVE_LEN:WAVE_LEN+BOSS_LEN)));
- ctx.fillStyle='rgba(0,0,0,.4)';ctx.fillRect(GW/2-200,GH-24,400,14);
- ctx.fillStyle=stage===0?'#8fd0a8':'#ff8a5a';ctx.fillRect(GW/2-198,GH-22,Math.min(396,396*prog),10);
- // 实体
- for(const c of coins)drawCoin(c);
- for(const e of enemies)drawEnemy(e);
- if(boss){ctx.save();ctx.translate(boss.x,boss.y);drawBoss(boss);ctx.restore();
-  // Boss 血条
-  ctx.fillStyle='rgba(0,0,0,.5)';ctx.fillRect(GW/2-220,20,440,18);
-  ctx.fillStyle='#ff5a5a';ctx.fillRect(GW/2-218,22,436*Math.max(0,boss.hp/boss.maxHp),14);
-  ctx.fillStyle='#fff';ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.fillText('BOSS · 阶段 '+boss.phase,GW/2,33);}
- for(const b of bullets)drawBullet(b);
- for(const b of ebullets)drawBullet(b);
- if(state!==ST.OVER)drawPlayer();
- drawParts();
- for(const t of texts){ctx.globalAlpha=Math.min(1,t.t/20);ctx.fillStyle=t.col;ctx.font='bold '+t.size+'px sans-serif';ctx.textAlign='center';ctx.fillText(t.s,t.x,t.y);t.y-=.5;t.t--;}
- ctx.globalAlpha=1;for(let i=texts.length-1;i>=0;i--)if(texts[i].t<=0)texts.splice(i,1);
- drawHUD();
- if(state===ST.PAUSE)pausePage();
- if(state===ST.OVER||state===ST.CLEAR)overPage();}
-
-// ---------- 点击 / 触摸 UI ----------
-cv.addEventListener('pointerdown',e=>{const r=cv.getBoundingClientRect();const mx=(e.clientX-r.left)/r.width*GW,my=(e.clientY-r.top)/r.height*GH;
- if(state===ST.PLAY||state===ST.PAUSE){ // 暂停按钮 & 炸弹按钮
-  if(inBtn(mx,my,btnPause)){togglePause();return;}
-  if(state===ST.PLAY&&inBtn(mx,my,btnBomb)){keys.Space=true;setTimeout(()=>keys.Space=false,80);return;}}
- for(const h of uiHit){if(mx>=h.x&&mx<=h.x+h.w&&my>=h.y&&my<=h.y+h.h){h.act();SFX.ui();return;}}});
-function inBtn(mx,my,b){return mx>=b.x&&mx<=b.x+b.w&&my>=b.y&&my<=b.y+b.h;}
-
-// ---------- 主循环 ----------
-let last=0;function loop(ts){const dt=Math.min(50,ts-last);last=ts;
- update();render();requestAnimationFrame(loop);}
-requestAnimationFrame(loop);
-
-// ---------- 登录弹窗（DOM） ----------
-function openLogin(){document.getElementById('loginBox').style.display='block';document.getElementById('ghLoginMsg').textContent='';document.getElementById('ghTokenInput').value='';setTimeout(()=>document.getElementById('ghTokenInput').focus(),50);}
-function closeLogin(){document.getElementById('loginBox').style.display='none';}
-function doLogin(){const t=document.getElementById('ghTokenInput').value.trim();const msg=document.getElementById('ghLoginMsg');
- if(!t){msg.textContent='请粘贴令牌';msg.style.color='#c55';return;}
- msg.textContent='登录中…';msg.style.color='#678';
- fetch('https://api.github.com/user',{headers:{Authorization:'token '+t,Accept:'application/vnd.github+json'}}).then(r=>{if(!r.ok)throw new Error('令牌无效 ('+r.status+')');return r.json();}).then(u=>{
-  lsSet('gh_token',t);CLOUD.token=t;CLOUD.login=u.login;lsSet('gh_login',u.login);
-  msg.textContent='登录成功，正在拉取云端存档…';msg.style.color='#2a7a4a';
-  return cloudPull(true);}).then(()=>{closeLogin();SFX.clear();}).catch(e=>{msg.textContent='登录失败: '+e.message;msg.style.color='#c55';});}
-document.getElementById('ghLoginOk').addEventListener('click',doLogin);
-document.getElementById('ghLoginCancel').addEventListener('click',closeLogin);
-document.getElementById('ghTokenInput').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin();e.stopPropagation();});
-// 页面加载时若已存令牌，静默拉取云端存档
-if(CLOUD.token)cloudPull(false);
-</script>
+<div id="root"></div>
+<script type="module" crossorigin="" src="/yunhaifeixingdao/assets/index-ClMINV_y.js"></script>
 </body>
 </html>
